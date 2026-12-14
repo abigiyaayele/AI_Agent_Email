@@ -1,6 +1,6 @@
 /**
  * Demo data: `npm run db:seed`. Creates (or recreates) demo@goalflow.local with a goal hierarchy,
- * two weeks of tasks and focus sessions, notes and a journal entry, so every screen has something
+ * two weeks of tasks and focus sessions, habits with six weeks of check-ins, notes and a journal entry, so every screen has something
  * to show. Refuses to run against NODE_ENV=production unless SEED_FORCE=1.
  */
 import { eq } from "drizzle-orm";
@@ -10,6 +10,7 @@ import { closeDb, db } from "../src/server/db/client";
 import * as s from "../src/server/db/schema";
 import { getPreferences, registerUser } from "../src/server/services/account";
 import { createGoal, recordProgress } from "../src/server/services/goals";
+import { createHabit, setCheckin } from "../src/server/services/habits";
 import { createNote, journalFor, saveNote } from "../src/server/services/notes";
 import { createTask, setTaskStatus } from "../src/server/services/tasks";
 import { saveManualSession } from "../src/server/services/timer";
@@ -63,6 +64,23 @@ async function main() {
       await saveManualSession(user.id, { taskId: t.id, startedAt: start, endedAt: new Date(start.getTime() + actual * 60_000), kind: "focus", note: "" });
       await setTaskStatus(user.id, prefs, t.id, "done");
       await db().update(s.tasks).set({ completedAt: new Date(start.getTime() + actual * 60_000) }).where(eq(s.tasks.id, t.id));
+    }
+  }
+
+  // Habits: a daily one with a long streak, a weekday one with a few misses, a 3×/week one.
+  const habitStart = addDays(today, -42);
+  const habitPlan = [
+    { title: "Read for 20 minutes", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: yearGoal.id, skip: (d: number) => d === -30 || d === -17 },
+    { title: "Stretch in the morning", frequency: "specific_days" as const, days: [1, 2, 3, 4, 5], times: 5, goalId: null, skip: (d: number) => d % 6 === 0 },
+    { title: "Strength workout", frequency: "weekly" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 3, goalId: fitness.id, skip: (d: number) => Math.abs(d) % 3 !== 0 },
+  ];
+  for (const hp of habitPlan) {
+    const h = await createHabit(user.id, { title: hp.title, description: "", frequency: hp.frequency, daysOfWeek: hp.days, timesPerWeek: hp.times, startDate: habitStart, goalId: hp.goalId });
+    for (let d = -42; d < 0; d++) {
+      const date = addDays(today, d);
+      const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+      if (hp.skip(d) || (hp.frequency === "specific_days" && !hp.days.includes(weekday))) continue;
+      await setCheckin(user.id, h.id, date, true, today);
     }
   }
 

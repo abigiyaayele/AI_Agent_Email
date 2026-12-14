@@ -69,4 +69,4 @@ works as the database: paste its connection string) with **built-in session auth
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,
 recurring_rules, goals, goal_milestones, progress_snapshots, tasks, task_dependencies,
 task_checklist_items, work_sessions, reminders, notifications, push_subscriptions, notes, tags,
-note_tags, review_reports, audit_events.
+note_tags, review_reports, habits, habit_checkins, audit_events.

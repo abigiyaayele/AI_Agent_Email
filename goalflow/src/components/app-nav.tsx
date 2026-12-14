@@ -10,7 +10,9 @@ import {
   CalendarDays,
   CalendarRange,
   ChevronDown,
+  CircleCheckBig,
   Clock,
+  Flame,
   LayoutDashboard,
   ListTodo,
   Menu,
@@ -20,6 +22,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { cn } from "@/components/ui";
@@ -43,6 +46,17 @@ export const PLANNING_GROUP: NavGroup = {
   ],
 };
 
+export const TRACKING_GROUP: NavGroup = {
+  group: "tracking",
+  label: "Progress & Habits",
+  icon: TrendingUp,
+  items: [
+    { href: "/progress", label: "Progress", icon: CircleCheckBig },
+    { href: "/habits", label: "Habits", icon: Flame },
+    { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  ],
+};
+
 export const NAV_TREE: NavEntry[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/today", label: "My Day", icon: Sun },
@@ -50,8 +64,8 @@ export const NAV_TREE: NavEntry[] = [
   { href: "/tasks", label: "All Tasks", icon: ListTodo },
   PLANNING_GROUP,
   { href: "/notes", label: "Notes & Journal", icon: BookOpen },
+  TRACKING_GROUP,
   { href: "/time", label: "Timesheet", icon: Clock },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/settings", label: "Settings", icon: Settings },

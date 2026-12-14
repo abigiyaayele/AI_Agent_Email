@@ -87,3 +87,12 @@ export type NoteKind = (typeof NOTE_KINDS)[number];
 
 export const RECURRENCE_FREQS = ["daily", "weekly", "monthly", "yearly"] as const;
 export type RecurrenceFreq = (typeof RECURRENCE_FREQS)[number];
+
+/** How often a habit is expected: every day, on chosen weekdays, or a number of times per week. */
+export const HABIT_FREQUENCIES = ["daily", "specific_days", "weekly"] as const;
+export type HabitFrequency = (typeof HABIT_FREQUENCIES)[number];
+export const HABIT_FREQUENCY_LABEL: Record<HabitFrequency, string> = {
+  daily: "Every day",
+  specific_days: "On specific days",
+  weekly: "A number of times per week",
+};
