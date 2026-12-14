@@ -9,11 +9,13 @@ import {
   BookOpen,
   CalendarDays,
   CalendarRange,
+  ChevronDown,
   Clock,
   LayoutDashboard,
   ListTodo,
   Menu,
   Network,
+  Route,
   Settings,
   Sparkles,
   Sun,
@@ -22,24 +24,41 @@ import {
 } from "lucide-react";
 import { cn } from "@/components/ui";
 
-export const NAV = [
+type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
+type NavGroup = { group: string; label: string; icon: typeof LayoutDashboard; items: NavItem[] };
+type NavEntry = NavItem | NavGroup;
+
+export const PLANNING_GROUP: NavGroup = {
+  group: "planning",
+  label: "Goals & Planning",
+  icon: Route,
+  items: [
+    { href: "/goals", label: "Goal Hierarchy", icon: Network },
+    { href: "/plan/day", label: "Daily Planning", icon: Sun },
+    { href: "/plan/week", label: "Weekly Planning", icon: CalendarRange },
+    { href: "/plan/month", label: "Monthly Planning", icon: CalendarRange },
+    { href: "/plan/quarter", label: "Quarterly Planning", icon: CalendarRange },
+    { href: "/plan/half", label: "Six-Month Planning", icon: CalendarRange },
+    { href: "/plan/year", label: "Yearly Planning", icon: Target },
+  ],
+};
+
+export const NAV_TREE: NavEntry[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/today", label: "My Day", icon: Sun },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/tasks", label: "All Tasks", icon: ListTodo },
-  { href: "/goals", label: "Goal Hierarchy", icon: Network },
-  { href: "/plan/week", label: "Weekly Planning", icon: CalendarRange },
-  { href: "/plan/month", label: "Monthly Planning", icon: CalendarRange },
-  { href: "/plan/quarter", label: "Quarterly Planning", icon: CalendarRange },
-  { href: "/plan/half", label: "Six-Month Planning", icon: CalendarRange },
-  { href: "/plan/year", label: "Yearly Planning", icon: Target },
+  PLANNING_GROUP,
   { href: "/notes", label: "Notes & Journal", icon: BookOpen },
   { href: "/time", label: "Timesheet", icon: Clock },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/settings", label: "Settings", icon: Settings },
-] as const;
+];
+
+/** Flat list of every destination, in menu order. */
+export const NAV: NavItem[] = NAV_TREE.flatMap((e) => ("group" in e ? e.items : [e]));
 
 const MOBILE = ["/dashboard", "/today", "/calendar", "/tasks", "/goals"];
 
@@ -47,29 +66,96 @@ function isActive(path: string, href: string) {
   return path === href || path.startsWith(`${href}/`);
 }
 
+const GROUP_KEY = "goalflow:nav-open";
+
+function NavLink({ item, path, unread, onNavigate, nested }: { item: NavItem; path: string; unread: number; onNavigate?: () => void; nested?: boolean }) {
+  const { href, label, icon: Icon } = item;
+  const active = isActive(path, href);
+  return (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm",
+        nested && "pl-3",
+        active ? "bg-accent-soft font-medium text-accent" : "text-fg/80 hover:bg-surface-2",
+      )}
+    >
+      <Icon size={nested ? 14 : 16} aria-hidden />
+      <span className="flex-1">{label}</span>
+      {href === "/notifications" && unread > 0 ? (
+        <span className="rounded-full bg-accent px-1.5 text-xs text-accent-fg">
+          {unread}
+          <span className="sr-only"> unread</span>
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+function NavGroupItem({ group, path, unread, onNavigate }: { group: NavGroup; path: string; unread: number; onNavigate?: () => void }) {
+  const containsActive = group.items.some((i) => isActive(path, i.href));
+  const [open, setOpen] = useState(containsActive);
+  // Restore the user's last choice, but always open the group when one of its pages is showing.
+  useEffect(() => {
+    if (containsActive) {
+      setOpen(true);
+      return;
+    }
+    try {
+      setOpen(localStorage.getItem(`${GROUP_KEY}:${group.group}`) === "1");
+    } catch {}
+  }, [containsActive, group.group]);
+  const toggle = () => {
+    setOpen((o) => {
+      try {
+        localStorage.setItem(`${GROUP_KEY}:${group.group}`, o ? "0" : "1");
+      } catch {}
+      return !o;
+    });
+  };
+  const id = `nav-group-${group.group}`;
+  const Icon = group.icon;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls={id}
+        className={cn(
+          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface-2",
+          containsActive && !open ? "bg-accent-soft font-medium text-accent" : containsActive ? "font-medium text-fg" : "text-fg/80",
+        )}
+      >
+        <Icon size={16} aria-hidden />
+        <span className="flex-1">{group.label}</span>
+        <ChevronDown size={14} aria-hidden className={cn("transition-transform", open ? "rotate-180" : "")} />
+      </button>
+      {open ? (
+        <ul id={id} className="mt-0.5 ml-4 space-y-0.5 border-l border-border pl-1.5">
+          {group.items.map((item) => (
+            <li key={item.href}>
+              <NavLink item={item} path={path} unread={unread} onNavigate={onNavigate} nested />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
 function NavLinks({ path, unread, onNavigate }: { path: string; unread: number; onNavigate?: () => void }) {
   return (
     <ul className="space-y-0.5">
-      {NAV.map(({ href, label, icon: Icon }) => (
-        <li key={href}>
-          <Link
-            href={href}
-            onClick={onNavigate}
-            aria-current={isActive(path, href) ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm",
-              isActive(path, href) ? "bg-accent-soft font-medium text-accent" : "text-fg/80 hover:bg-surface-2",
-            )}
-          >
-            <Icon size={16} aria-hidden />
-            <span className="flex-1">{label}</span>
-            {href === "/notifications" && unread > 0 ? (
-              <span className="rounded-full bg-accent px-1.5 text-xs text-accent-fg">
-                {unread}
-                <span className="sr-only"> unread</span>
-              </span>
-            ) : null}
-          </Link>
+      {NAV_TREE.map((entry) => (
+        <li key={"group" in entry ? entry.group : entry.href}>
+          {"group" in entry ? (
+            <NavGroupItem group={entry} path={path} unread={unread} onNavigate={onNavigate} />
+          ) : (
+            <NavLink item={entry} path={path} unread={unread} onNavigate={onNavigate} />
+          )}
         </li>
       ))}
     </ul>
