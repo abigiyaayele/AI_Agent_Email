@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
-import { AlertTriangle, CalendarClock } from "lucide-react";
+import { AlertTriangle, CalendarClock, Flame } from "lucide-react";
+import { CheckButton } from "@/components/habits/habit-client";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, ProgressBar, Stat } from "@/components/ui";
 import { PaceBadge } from "@/components/goals/goal-bits";
 import { DayTimeline, type TimelineItem } from "@/components/planner/timeline";
@@ -12,6 +13,7 @@ import { requireAuth } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { listSchedules } from "@/server/services/account";
+import { listHabits } from "@/server/services/habits";
 import { loadGoalForest } from "@/server/services/goals";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
 import { materializeRecurring, sortByPriority, tasksInRange, toLoadTask } from "@/server/services/tasks";
@@ -31,7 +33,7 @@ export default async function DashboardPage() {
   const week = periodContaining("week", today, tz, prefs.weekStartsOn);
   await materializeRecurring(user.id, start, dayBounds(addDays(today, 7), tz).end);
 
-  const [rows, overdue, upcoming, forest, schedules, goals, sheet] = await Promise.all([
+  const [rows, overdue, upcoming, forest, schedules, goals, sheet, habits] = await Promise.all([
     tasksInRange(user.id, start, end),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -51,7 +53,9 @@ export default async function DashboardPage() {
     listSchedules(user.id),
     goalOptions(user.id),
     buildTimesheet(user.id, tz, eachDate(week.start, week.end), now),
+    listHabits(user.id, today, prefs.weekStartsOn),
   ]);
+  const todayHabits = habits.filter((h) => h.dueToday || h.doneToday);
 
   const open = rows.filter((r) => r.task.status !== "done" && r.task.status !== "deferred");
   const done = rows.filter((r) => r.task.status === "done");
@@ -195,10 +199,41 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        <Card className="lg:col-span-2">
-          <CardHeader title="Today's timeline" subtitle={conflicts.size ? `${conflicts.size} items overlap` : undefined} action={<Link href="/calendar" className="text-sm text-muted hover:underline">Calendar →</Link>} />
-          <DayTimeline items={timeline} dayStart={start} tz={tz} fromHour={Math.max(0, (ph ?? 9) - 1)} toHour={Math.min(24, (eh ?? 17) + 2)} />
-        </Card>
+        <div className="space-y-5 lg:col-span-2">
+          <Card>
+            <CardHeader title="Today's timeline" subtitle={conflicts.size ? `${conflicts.size} items overlap` : undefined} action={<Link href="/calendar" className="text-sm text-muted hover:underline">Calendar →</Link>} />
+            <DayTimeline items={timeline} dayStart={start} tz={tz} fromHour={Math.max(0, (ph ?? 9) - 1)} toHour={Math.min(24, (eh ?? 17) + 2)} />
+          </Card>
+          <Card>
+            <CardHeader
+              title="Habits today"
+              subtitle={todayHabits.length ? `${todayHabits.filter((h) => h.doneToday).length} of ${todayHabits.length} done` : undefined}
+              action={<Link href="/habits" className="text-sm text-muted hover:underline">Habits →</Link>}
+            />
+            {todayHabits.length ? (
+              <ul className="space-y-2">
+                {todayHabits.map((h) => (
+                  <li key={h.habit.id} className="flex items-center gap-3">
+                    <CheckButton size="sm" habitId={h.habit.id} title={h.habit.title} date={today} done={h.doneToday} />
+                    <Link href={`/habits/${h.habit.id}`} className={h.doneToday ? "flex-1 truncate text-sm text-muted hover:underline" : "flex-1 truncate text-sm hover:underline"}>
+                      {h.habit.title}
+                    </Link>
+                    {h.streak.current ? (
+                      <span className="flex items-center gap-0.5 text-xs text-warn tabular-nums" title={`${h.streak.current} ${h.streak.unit} streak`}>
+                        <Flame size={12} aria-hidden /> {h.streak.current}
+                        <span className="sr-only"> {h.streak.unit} streak</span>
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">
+                {habits.length ? "No habits due today." : <><Link href="/habits" className="underline">Add a habit</Link> to track it here.</>}
+              </p>
+            )}
+          </Card>
+        </div>
       </div>
     </div>
   );

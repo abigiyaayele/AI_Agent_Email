@@ -23,6 +23,7 @@ import {
   GOAL_CATEGORIES,
   GOAL_LEVELS,
   GOAL_STATUSES,
+  HABIT_FREQUENCIES,
   METRIC_TYPES,
   NOTE_KINDS,
   PERIOD_TYPES,
@@ -508,6 +509,50 @@ export const noteTags = pgTable(
   (t) => [primaryKey({ columns: [t.noteId, t.tagId] })],
 );
 
+// ---------------------------------------------------------------- habits
+
+export const habits = pgTable(
+  "habits",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    frequency: text("frequency", { enum: HABIT_FREQUENCIES }).notNull().default("daily"),
+    /** ISO weekdays (1 = Monday) the habit is due on; used when frequency is "specific_days". */
+    daysOfWeek: integer("days_of_week").array().notNull().default(sql`'{1,2,3,4,5,6,7}'::integer[]`),
+    /** Check-ins needed per week; used when frequency is "weekly". */
+    timesPerWeek: integer("times_per_week").notNull().default(3),
+    /** First local date the habit counts from (streaks and consistency never look earlier). */
+    startDate: date("start_date").notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("habits_user_idx").on(t.userId, t.archivedAt)],
+);
+
+/** One row per habit per local date it was done. */
+export const habitCheckins = pgTable(
+  "habit_checkins",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    habitId: uuid("habit_id")
+      .notNull()
+      .references(() => habits.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("habit_checkins_day_idx").on(t.habitId, t.date), index("habit_checkins_user_idx").on(t.userId, t.date)],
+);
+
 // ---------------------------------------------------------------- audit
 
 export const auditEvents = pgTable(
@@ -539,3 +584,5 @@ export type ReviewReport = typeof reviewReports.$inferSelect;
 export type Schedule = typeof schedules.$inferSelect;
 export type RecurringRule = typeof recurringRules.$inferSelect;
 export type Snapshot = typeof progressSnapshots.$inferSelect;
+export type Habit = typeof habits.$inferSelect;
+export type HabitCheckin = typeof habitCheckins.$inferSelect;

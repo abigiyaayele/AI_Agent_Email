@@ -94,7 +94,7 @@ export async function exportUserData(userId: string) {
     .select({ id: s.users.id, email: s.users.email, name: s.users.name, createdAt: s.users.createdAt })
     .from(s.users)
     .where(eq(s.users.id, userId));
-  const [preferences, schedules, goals, milestones, snapshots, tasks, checklist, dependencies, sessions, reminders, notifications, notes, tags, reviews, rules] =
+  const [preferences, schedules, goals, milestones, snapshots, tasks, checklist, dependencies, sessions, reminders, notifications, notes, tags, reviews, rules, habits, habitCheckins] =
     await Promise.all([
       d.select().from(s.userPreferences).where(eq(s.userPreferences.userId, userId)),
       d.select().from(s.schedules).where(eq(s.schedules.userId, userId)),
@@ -111,6 +111,8 @@ export async function exportUserData(userId: string) {
       d.select().from(s.tags).where(eq(s.tags.userId, userId)),
       d.select().from(s.reviewReports).where(eq(s.reviewReports.userId, userId)),
       d.select().from(s.recurringRules).where(eq(s.recurringRules.userId, userId)),
+      d.select().from(s.habits).where(eq(s.habits.userId, userId)),
+      d.select().from(s.habitCheckins).where(eq(s.habitCheckins.userId, userId)),
     ]);
   const noteTags = await d
     .select({ noteId: s.noteTags.noteId, tagId: s.noteTags.tagId })
@@ -138,6 +140,8 @@ export async function exportUserData(userId: string) {
     tags,
     noteTags,
     reviewReports: reviews,
+    habits,
+    habitCheckins,
   };
 }
 
