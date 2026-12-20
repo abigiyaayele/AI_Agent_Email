@@ -14,6 +14,7 @@ import {
   Clock,
   Flame,
   LayoutDashboard,
+  Lightbulb,
   ListTodo,
   Menu,
   Network,
@@ -67,6 +68,7 @@ export const NAV_TREE: NavEntry[] = [
   TRACKING_GROUP,
   { href: "/time", label: "Timesheet", icon: Clock },
   { href: "/assistant", label: "AI Assistant", icon: Sparkles },
+  { href: "/suggestions", label: "Suggestions", icon: Lightbulb },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

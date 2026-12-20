@@ -8,6 +8,7 @@ import { GOAL_CATEGORIES, GOAL_LEVEL_LABEL, PRIORITIES, type GoalCategory } from
 import type { DraftGoal, DraftPlan, DraftTask } from "@/lib/domain/breakdown";
 import { titleCase } from "@/lib/format";
 import { applyPlanAction, draftPlanAction } from "@/server/actions/goals";
+import type { ApplyPlan } from "@/lib/validation/goal";
 
 const STEPS = ["Outcome", "Measure", "Milestones", "Effort", "Review"] as const;
 
@@ -31,35 +32,65 @@ type Form = {
   useAi: boolean;
 };
 
+/** A saved, still pending goal plan suggestion to continue reviewing. */
+export type ResumePlan = {
+  suggestionId: string;
+  title: string;
+  source: "rules" | "ai";
+  plan: ApplyPlan;
+  workload: DraftPlan["workload"] | null;
+  notes: string[];
+};
+
 type EditableGoal = DraftGoal & { include: boolean };
 type EditableTask = DraftTask & { include: boolean };
 
-export function PlanWizard({ today, yearEnd, aiEnabled }: { today: string; yearEnd: string; aiEnabled: boolean }) {
+export function PlanWizard({ today, yearEnd, aiEnabled, resume }: { today: string; yearEnd: string; aiEnabled: boolean; resume?: ResumePlan }) {
   const router = useRouter();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(resume ? 4 : 0);
+  const [suggestionId, setSuggestionId] = useState<string | null>(resume?.suggestionId ?? null);
   const [pending, start] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const root = resume?.plan.goals.find((g) => g.parentKey === null);
   const [form, setForm] = useState<Form>({
-    title: "",
+    title: resume?.title ?? "",
     description: "",
-    category: "personal",
-    outcome: "",
-    unit: "",
-    direction: "increase",
-    startValue: "0",
-    targetValue: "",
-    startDate: today,
-    targetDate: yearEnd,
-    estimatedHours: "",
-    milestones: [],
+    category: resume?.plan.category ?? "personal",
+    outcome: resume?.plan.description ?? "",
+    unit: root?.unit ?? "",
+    direction: root?.direction ?? "increase",
+    startValue: root ? String(root.startValue) : "0",
+    targetValue: root ? String(root.targetValue) : "",
+    startDate: root?.startDate ?? today,
+    targetDate: root?.targetDate ?? yearEnd,
+    estimatedHours: root ? String(root.estimatedHours) : "",
+    milestones: resume?.plan.milestones.map((m) => ({ title: m.title, weight: String(m.weight) })) ?? [],
     sessionsPerWeek: "4",
     sessionMinutes: "45",
     dailyAction: "",
     weeksForMonths: "1",
     useAi: aiEnabled,
   });
-  const [plan, setPlan] = useState<{ goals: EditableGoal[]; tasks: EditableTask[]; milestones: DraftPlan["milestones"]; workload: DraftPlan["workload"]; source: string; notes: string[] } | null>(null);
+  const [plan, setPlan] = useState<{
+    goals: EditableGoal[];
+    tasks: EditableTask[];
+    milestones: DraftPlan["milestones"];
+    workload: DraftPlan["workload"] | null;
+    source: string;
+    notes: string[];
+  } | null>(
+    resume
+      ? {
+          goals: resume.plan.goals,
+          tasks: resume.plan.tasks,
+          milestones: resume.plan.milestones,
+          workload: resume.workload,
+          source: resume.source,
+          notes: resume.notes,
+        }
+      : null,
+  );
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
   const err = (k: string) => (errors[k] ? <p className="mt-1 text-xs text-danger">{errors[k]}</p> : null);
@@ -84,16 +115,20 @@ export function PlanWizard({ today, yearEnd, aiEnabled }: { today: string; yearE
     if (!stepValid()) return;
     setError(null);
     start(async () => {
-      const res = await draftPlanAction({
-        ...form,
-        milestones: form.milestones.filter((m) => m.title.trim()).map((m) => ({ title: m.title, weight: Number(m.weight) || 1 })),
-      });
+      const res = await draftPlanAction(
+        {
+          ...form,
+          milestones: form.milestones.filter((m) => m.title.trim()).map((m) => ({ title: m.title, weight: Number(m.weight) || 1 })),
+        },
+        suggestionId ?? undefined,
+      );
       if (!res.ok) {
         setError(res.error);
         setErrors(res.fieldErrors ?? {});
         return;
       }
       const d = res.data!;
+      setSuggestionId(d.suggestionId);
       setPlan({
         goals: d.plan.goals.map((g) => ({ ...g, include: true })),
         tasks: d.plan.tasks.map((t) => ({ ...t, include: true })),
@@ -108,9 +143,13 @@ export function PlanWizard({ today, yearEnd, aiEnabled }: { today: string; yearE
 
   function approve() {
     if (!plan) return;
+    if (!suggestionId) {
+      setError("Generate the plan again before approving it.");
+      return;
+    }
     setError(null);
     start(async () => {
-      const res = await applyPlanAction({
+      const res = await applyPlanAction(suggestionId, {
         category: form.category,
         description: [form.outcome, form.description].filter(Boolean).join("\n\n"),
         goals: plan.goals.map(({ key, parentKey, level, title, startDate, targetDate, startValue, targetValue, unit, direction, estimatedHours, include }) => ({
@@ -318,10 +357,12 @@ export function PlanWizard({ today, yearEnd, aiEnabled }: { today: string; yearE
               <h2 className="font-semibold">5. Review and approve your plan</h2>
               <Badge tone={plan.source === "ai" ? "accent" : "neutral"}>{plan.source === "ai" ? "AI-assisted" : "Built-in planner"}</Badge>
             </div>
-            <div className={cn("mt-3 rounded-lg p-3 text-sm", plan.workload.fits ? "bg-ok-soft" : "bg-danger-soft text-danger")}>
-              <p className="font-medium">{plan.workload.fits ? "Workload fits your availability" : "Workload exceeds your availability"}</p>
-              <p className="mt-0.5">{plan.workload.message}</p>
-            </div>
+            {plan.workload ? (
+              <div className={cn("mt-3 rounded-lg p-3 text-sm", plan.workload.fits ? "bg-ok-soft" : "bg-danger-soft text-danger")}>
+                <p className="font-medium">{plan.workload.fits ? "Workload fits your availability" : "Workload exceeds your availability"}</p>
+                <p className="mt-0.5">{plan.workload.message}</p>
+              </div>
+            ) : null}
             {plan.notes.length ? (
               <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-muted">
                 {plan.notes.map((n, i) => (
@@ -330,7 +371,7 @@ export function PlanWizard({ today, yearEnd, aiEnabled }: { today: string; yearE
               </ul>
             ) : null}
             <p className="mt-3 text-sm text-muted">
-              Nothing is saved yet. Edit titles and targets, untick anything you don&apos;t want, then approve. {plan.goals.filter((g) => g.include).length} goals and{" "}
+              No goals or tasks are created yet. This draft is saved under Suggestions, so you can finish it later. Edit titles and targets, untick anything you don&apos;t want, then approve. {plan.goals.filter((g) => g.include).length} goals and{" "}
               {plan.tasks.filter((t) => t.include).length} tasks will be created.
             </p>
           </Card>

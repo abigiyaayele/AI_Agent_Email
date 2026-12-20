@@ -1,4 +1,5 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
@@ -70,6 +71,58 @@ export async function changePassword(userId: string, current: string, next: stri
   });
 }
 
+// ---- password reset
+
+const RESET_TTL_MS = 60 * 60 * 1000;
+const hashResetToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/**
+ * Creates a single-use reset token for the account with this email, replacing any earlier
+ * unused ones. Returns null for unknown emails; callers must answer the same way either way.
+ */
+export async function requestPasswordReset(email: string, now = new Date()) {
+  const [user] = await db()
+    .select({ id: s.users.id, email: s.users.email, name: s.users.name })
+    .from(s.users)
+    .where(sql`lower(${s.users.email}) = ${email.toLowerCase()}`);
+  if (!user) return null;
+  const token = randomBytes(32).toString("base64url");
+  await db().transaction(async (tx) => {
+    await tx.delete(s.passwordResetTokens).where(and(eq(s.passwordResetTokens.userId, user.id), isNull(s.passwordResetTokens.usedAt)));
+    await tx.insert(s.passwordResetTokens).values({
+      userId: user.id,
+      tokenHash: hashResetToken(token),
+      expiresAt: new Date(now.getTime() + RESET_TTL_MS),
+    });
+    await audit(tx, user.id, "user", user.id, "password.reset_requested");
+  });
+  return { user, token, expiresInMinutes: RESET_TTL_MS / 60_000 };
+}
+
+/** Sets a new password from a valid, unused, unexpired token and signs the user out everywhere. */
+export async function resetPassword(token: string, password: string, now = new Date()) {
+  const passwordHash = await hashPassword(password);
+  return db().transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(s.passwordResetTokens)
+      .where(
+        and(
+          eq(s.passwordResetTokens.tokenHash, hashResetToken(token)),
+          isNull(s.passwordResetTokens.usedAt),
+          gt(s.passwordResetTokens.expiresAt, now),
+        ),
+      )
+      .for("update");
+    if (!row) throw new AccountError("This reset link is invalid or has expired. Request a new one.");
+    await tx.update(s.passwordResetTokens).set({ usedAt: now }).where(eq(s.passwordResetTokens.id, row.id));
+    await tx.update(s.users).set({ passwordHash }).where(eq(s.users.id, row.userId));
+    await tx.delete(s.sessions).where(eq(s.sessions.userId, row.userId));
+    await audit(tx, row.userId, "user", row.userId, "password.reset");
+    return { userId: row.userId };
+  });
+}
+
 // ---- recurring commitments (schedules)
 
 export function listSchedules(userId: string, ex: Executor = db()) {
@@ -94,7 +147,7 @@ export async function exportUserData(userId: string) {
     .select({ id: s.users.id, email: s.users.email, name: s.users.name, createdAt: s.users.createdAt })
     .from(s.users)
     .where(eq(s.users.id, userId));
-  const [preferences, schedules, goals, milestones, snapshots, tasks, checklist, dependencies, sessions, reminders, notifications, notes, tags, reviews, rules, habits, habitCheckins] =
+  const [preferences, schedules, goals, milestones, snapshots, tasks, checklist, dependencies, sessions, reminders, notifications, notes, tags, reviews, rules, habits, habitCheckins, suggestions] =
     await Promise.all([
       d.select().from(s.userPreferences).where(eq(s.userPreferences.userId, userId)),
       d.select().from(s.schedules).where(eq(s.schedules.userId, userId)),
@@ -113,6 +166,7 @@ export async function exportUserData(userId: string) {
       d.select().from(s.recurringRules).where(eq(s.recurringRules.userId, userId)),
       d.select().from(s.habits).where(eq(s.habits.userId, userId)),
       d.select().from(s.habitCheckins).where(eq(s.habitCheckins.userId, userId)),
+      d.select().from(s.aiSuggestions).where(eq(s.aiSuggestions.userId, userId)),
     ]);
   const noteTags = await d
     .select({ noteId: s.noteTags.noteId, tagId: s.noteTags.tagId })
@@ -142,6 +196,7 @@ export async function exportUserData(userId: string) {
     reviewReports: reviews,
     habits,
     habitCheckins,
+    suggestions,
   };
 }
 

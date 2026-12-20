@@ -10,9 +10,9 @@ import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/c
 import { ApplyPlanSchema, BreakdownSchema, GoalSchema, MilestoneSchema, ProgressUpdateSchema, type ApplyPlan } from "@/lib/validation/goal";
 import { requireAuth } from "@/server/auth/session";
 import { refinePlanWithAi } from "@/server/ai/planning";
+import { acceptSuggestion, createSuggestion, dismissSuggestion, draftToApplyPlan, SuggestionError } from "@/server/services/suggestions";
 import {
   addMilestone,
-  applyPlan,
   createGoal,
   deleteGoal,
   deleteMilestone,
@@ -26,6 +26,7 @@ import {
 const id = z.string().uuid();
 
 function goalError(err: unknown): ActionResult {
+  if (err instanceof SuggestionError) return { ok: false, error: err.message };
   if (err instanceof GoalError) return { ok: false, error: err.message, fieldErrors: err.field ? { [err.field]: err.message } : undefined };
   if (err instanceof Error && /cycle|own parent|another user/.test(err.message)) return { ok: false, error: err.message };
   throw err;
@@ -109,27 +110,48 @@ export async function deleteMilestoneAction(milestoneId: string) {
   revalidatePath("/goals", "layout");
 }
 
-export type DraftResult = ActionResult<{ plan: DraftPlan; source: "rules" | "ai"; notes: string[] }>;
+export type DraftResult = ActionResult<{ plan: DraftPlan; source: "rules" | "ai"; notes: string[]; suggestionId: string }>;
 
-/** Build a proposed plan. Nothing is saved until the user approves it. */
-export async function draftPlanAction(input: unknown): Promise<DraftResult> {
-  const { prefs } = await requireAuth();
+/**
+ * Build a proposed plan and save it as a pending suggestion. No goals or tasks are created
+ * until the person approves it (here or from the Suggestions page).
+ */
+export async function draftPlanAction(input: unknown, replacesSuggestionId?: string): Promise<DraftResult> {
+  const { user, prefs } = await requireAuth();
   const parsed = BreakdownSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
   const today = todayIn(prefs.timezone);
   const base = generateBreakdown({ ...parsed.data, outcome: parsed.data.outcome }, prefs, today);
-  if (!parsed.data.useAi) return { ok: true, data: { plan: base, source: "rules", notes: [] } };
-  const refined = await refinePlanWithAi(parsed.data, base, prefs, today);
-  return { ok: true, data: refined };
+  const drafted: { plan: DraftPlan; source: "rules" | "ai"; notes: string[] } = parsed.data.useAi
+    ? await refinePlanWithAi(parsed.data, base, prefs, today)
+    : { plan: base, source: "rules", notes: [] };
+  const description = [parsed.data.outcome, parsed.data.description].filter(Boolean).join("\n\n");
+  const suggestion = await createSuggestion(user.id, {
+    kind: "goal_plan",
+    title: parsed.data.title,
+    source: drafted.source,
+    payload: { plan: draftToApplyPlan(drafted.plan, parsed.data.category, description), workload: drafted.plan.workload, notes: drafted.notes },
+  });
+  // Regenerating in the wizard replaces the earlier draft instead of piling up pending ones.
+  if (replacesSuggestionId && id.safeParse(replacesSuggestionId).success) {
+    await dismissSuggestion(user.id, replacesSuggestionId).catch((err) => {
+      if (!(err instanceof SuggestionError)) throw err;
+    });
+  }
+  revalidatePath("/suggestions");
+  return { ok: true, data: { ...drafted, suggestionId: suggestion.id } };
 }
 
-export async function applyPlanAction(plan: ApplyPlan): Promise<ActionResult<{ rootId: string }>> {
+/** Approve a drafted plan, with the person's edits, by accepting its suggestion. */
+export async function applyPlanAction(suggestionId: string, plan: ApplyPlan): Promise<ActionResult<{ rootId: string }>> {
   const { user, prefs } = await requireAuth();
+  if (!id.safeParse(suggestionId).success) return { ok: false, error: "This plan is missing its suggestion. Generate it again." };
   const parsed = ApplyPlanSchema.safeParse(plan);
   if (!parsed.success) return { ok: false, error: "The plan has invalid entries.", fieldErrors: fieldErrors(parsed.error) };
   try {
-    const res = await applyPlan(user.id, parsed.data, prefs.timezone);
+    const res = await acceptSuggestion(user.id, suggestionId, prefs.timezone, parsed.data);
     revalidatePath("/goals", "layout");
+    revalidatePath("/suggestions");
     return { ok: true, data: { rootId: res.rootId }, message: `Created ${res.goals} goals and ${res.tasks} tasks.` };
   } catch (err) {
     return goalError(err) as ActionResult<{ rootId: string }>;

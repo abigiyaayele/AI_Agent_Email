@@ -15,6 +15,18 @@ export const LoginSchema = z.object({
   password: z.string().min(1, "Enter your password"),
 });
 
+export const ForgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+});
+
+export const ResetPasswordSchema = z
+  .object({
+    token: z.string().min(20, "This reset link is incomplete").max(200),
+    password: z.string().min(10, "Use at least 10 characters").max(200),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords don't match" });
+
 const weekday = z.coerce.number().int().min(1).max(7);
 const hours = (max: number) => z.coerce.number().min(0).max(max);
 
