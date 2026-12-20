@@ -30,6 +30,8 @@ import {
   PRIORITIES,
   RECURRENCE_FREQS,
   REMINDER_KINDS,
+  SUGGESTION_KINDS,
+  SUGGESTION_STATUSES,
   TASK_STATUSES,
 } from "@/lib/constants";
 
@@ -553,6 +555,52 @@ export const habitCheckins = pgTable(
   (t) => [uniqueIndex("habit_checkins_day_idx").on(t.habitId, t.date), index("habit_checkins_user_idx").on(t.userId, t.date)],
 );
 
+// ---------------------------------------------------------------- password reset
+
+/** Single-use password reset links. Only a SHA-256 hash of the emailed token is stored. */
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("password_reset_token_hash_idx").on(t.tokenHash), index("password_reset_user_idx").on(t.userId)],
+);
+
+// ---------------------------------------------------------------- AI suggestions
+
+/**
+ * Proposals made by the planner or the AI. They never change real data by themselves:
+ * accepting one runs the normal service operation and records what it created.
+ */
+export const aiSuggestions = pgTable(
+  "ai_suggestions",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: SUGGESTION_KINDS }).notNull(),
+    title: text("title").notNull(),
+    /** Kind-specific proposal, validated again on accept. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    /** "rules" (built-in planner) or "ai". */
+    source: text("source", { enum: ["rules", "ai"] }).notNull().default("rules"),
+    status: text("status", { enum: SUGGESTION_STATUSES }).notNull().default("pending"),
+    /** What accepting created, e.g. { rootId, goals, tasks }. */
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [index("ai_suggestions_user_status_idx").on(t.userId, t.status, t.createdAt)],
+);
+
 // ---------------------------------------------------------------- audit
 
 export const auditEvents = pgTable(
@@ -586,3 +634,4 @@ export type RecurringRule = typeof recurringRules.$inferSelect;
 export type Snapshot = typeof progressSnapshots.$inferSelect;
 export type Habit = typeof habits.$inferSelect;
 export type HabitCheckin = typeof habitCheckins.$inferSelect;
+export type AiSuggestion = typeof aiSuggestions.$inferSelect;

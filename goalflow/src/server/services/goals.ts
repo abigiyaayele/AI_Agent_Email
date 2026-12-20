@@ -318,7 +318,8 @@ export async function getGoalDetail(userId: string, id: string, prefs: s.Prefere
 
 // ---- apply an approved breakdown plan
 
-export async function applyPlan(userId: string, plan: ApplyPlan, tz: string) {
+/** Creates the approved plan. Pass `ex` to run inside a caller's transaction. */
+export async function applyPlan(userId: string, plan: ApplyPlan, tz: string, ex?: Executor) {
   const included = plan.goals.filter((g) => g.include);
   const keys = new Set(included.map((g) => g.key));
   const root = included.find((g) => g.parentKey === null);
@@ -330,7 +331,7 @@ export async function applyPlan(userId: string, plan: ApplyPlan, tz: string) {
     }
     if (g.targetDate < g.startDate) throw new GoalError(`"${g.title}" ends before it starts.`);
   }
-  return db().transaction(async (tx) => {
+  return (ex ?? db()).transaction(async (tx) => {
     const idByKey = new Map<string, string>();
     const levelOrder = ["year", "half", "quarter", "month", "week"];
     const sorted = [...included].sort((a, b) => levelOrder.indexOf(a.level) - levelOrder.indexOf(b.level));

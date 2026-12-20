@@ -5,11 +5,16 @@ import { loginAction } from "@/server/actions/auth";
 
 export const metadata = { title: "Sign in" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const { next } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string }> }) {
+  const { next, reset } = await searchParams;
   return (
     <Card>
       <h1 className="mb-4 text-lg font-semibold">Sign in</h1>
+      {reset ? (
+        <p role="status" className="mb-4 rounded-lg bg-ok-soft p-3 text-sm">
+          Your password was changed. Sign in with your new password.
+        </p>
+      ) : null}
       <ActionForm action={loginAction} className="space-y-3">
         <input type="hidden" name="next" value={next ?? ""} />
         <Field label="Email" htmlFor="email">
@@ -20,6 +25,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <Input id="password" name="password" type="password" autoComplete="current-password" required />
           <FieldError name="password" />
         </Field>
+        <p className="-mt-1 text-right text-sm">
+          <Link className="text-accent underline" href="/forgot-password">
+            Forgot password?
+          </Link>
+        </p>
         <SubmitButton className="w-full" pendingText="Signing in…">
           Sign in
         </SubmitButton>

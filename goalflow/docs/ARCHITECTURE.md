@@ -63,10 +63,19 @@ works as the database: paste its connection string) with **built-in session auth
 - **AI**: an adapter interface with an Anthropic implementation and a deterministic rules
   implementation. Outputs are validated with Zod and checked (dates in range, durations sane,
   parent links valid) before anything is shown; nothing is saved without explicit approval.
+- **Suggestions**: every proposal from the planner or the AI is stored in `ai_suggestions` as
+  `pending`. Creating one never touches goals or tasks. Only a person's Accept (on the
+  Suggestions page or the plan wizard's Approve) runs the normal service in one transaction,
+  marks the row `accepted` and records what it created. A row lock makes a double click safe.
+  This is the approval step that future AI tools (including MCP) must go through.
+- **Password reset**: single-use links that expire after one hour. Only a SHA-256 hash of the
+  token is stored; a new request replaces older links; a successful reset signs out every
+  session. Unknown emails get the same answer as known ones. Needs `EMAIL_PROVIDER`.
 
 ## Data model
 
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,
 recurring_rules, goals, goal_milestones, progress_snapshots, tasks, task_dependencies,
 task_checklist_items, work_sessions, reminders, notifications, push_subscriptions, notes, tags,
-note_tags, review_reports, habits, habit_checkins, audit_events.
+note_tags, review_reports, habits, habit_checkins, password_reset_tokens, ai_suggestions,
+audit_events.

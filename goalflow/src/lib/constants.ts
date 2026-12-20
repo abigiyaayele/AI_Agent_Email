@@ -96,3 +96,10 @@ export const HABIT_FREQUENCY_LABEL: Record<HabitFrequency, string> = {
   specific_days: "On specific days",
   weekly: "A number of times per week",
 };
+
+/** Kinds of saved proposals (see ai_suggestions). Each kind has its own accept handler. */
+export const SUGGESTION_KINDS = ["goal_plan"] as const;
+export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
+export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = { goal_plan: "Goal plan" };
+export const SUGGESTION_STATUSES = ["pending", "accepted", "dismissed"] as const;
+export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
