@@ -51,6 +51,12 @@ async function draftFor(userId: string) {
   });
 }
 
+async function acceptPlan(userId: string, id: string, edited?: Parameters<typeof acceptSuggestion>[3]) {
+  const res = await acceptSuggestion(userId, id, "UTC", edited);
+  if (res.kind !== "goal_plan") throw new Error("expected a goal plan");
+  return res;
+}
+
 const goalsOf = (userId: string) => db().select().from(s.goals).where(eq(s.goals.userId, userId));
 
 describe("suggestions", () => {
@@ -66,7 +72,7 @@ describe("suggestions", () => {
   it("applies the plan only on accept and records what it created", async () => {
     const u = await makeUser();
     const sug = await draftFor(u.id);
-    const res = await acceptSuggestion(u.id, sug.id, "UTC");
+    const res = await acceptPlan(u.id, sug.id);
     expect((await goalsOf(u.id)).length).toBe(res.goals);
     const row = await getSuggestion(u.id, sug.id);
     expect(row!.status).toBe("accepted");
@@ -82,7 +88,7 @@ describe("suggestions", () => {
     const sug = await draftFor(u.id);
     const stored = goalPlanPayload((await getSuggestion(u.id, sug.id))!);
     const edited = { ...stored.plan, goals: stored.plan.goals.map((g) => (g.parentKey === null ? { ...g, title: "Read 30 books" } : g)), tasks: [] };
-    const res = await acceptSuggestion(u.id, sug.id, "UTC", edited);
+    const res = await acceptPlan(u.id, sug.id, edited);
     expect(res.tasks).toBe(0);
     const [root] = await db().select().from(s.goals).where(eq(s.goals.id, res.rootId));
     expect(root!.title).toBe("Read 30 books");

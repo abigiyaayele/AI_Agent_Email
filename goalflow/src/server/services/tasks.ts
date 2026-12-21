@@ -149,34 +149,37 @@ export async function createTask(userId: string, prefs: Prefs, input: TaskInput)
 }
 
 export async function quickAddTask(userId: string, prefs: Prefs, input: z.infer<typeof QuickTaskSchema>) {
-  const tz = prefs.timezone;
+  return db().transaction((tx) => insertQuickTask(tx, userId, prefs.timezone, input));
+}
+
+/**
+ * Inserts one quick task inside the caller's transaction. Scheduled tasks are checked for overlaps
+ * and a ConflictError is thrown instead of double-booking. Used by quick add and by accepted proposals.
+ */
+export async function insertQuickTask(tx: Executor, userId: string, tz: string, input: z.infer<typeof QuickTaskSchema>, auditData: Record<string, unknown> = { quick: true }) {
   const scheduledStart = input.date && input.time ? localToInstant(input.date, input.time, tz) : null;
   const minutes = input.estimatedMinutes ?? 30;
-  return db().transaction(async (tx) => {
-    if (input.goalId) await assertLinks(tx, userId, { goalId: input.goalId, milestoneId: null, parentTaskId: null });
-    let allowOverlap = false;
-    if (scheduledStart) {
-      const conflicts = await findScheduleConflicts(tx, userId, tz, { start: scheduledStart, end: new Date(scheduledStart.getTime() + minutes * 60_000) });
-      if (conflicts.length) throw new ConflictError(fmtConflicts(conflicts, tz));
-      allowOverlap = false;
-    }
-    const [t] = await tx
-      .insert(s.tasks)
-      .values({
-        userId,
-        title: input.title,
-        priority: input.priority,
-        goalId: input.goalId,
-        estimatedMinutes: input.estimatedMinutes,
-        scheduledStart,
-        scheduledEnd: scheduledStart ? new Date(scheduledStart.getTime() + minutes * 60_000) : null,
-        dueAt: !scheduledStart && input.date ? localToInstant(input.date, "23:59", tz) : null,
-        allowOverlap,
-      })
-      .returning();
-    await audit(tx, userId, "task", t!.id, "task.created", { title: t!.title, quick: true });
-    return t!;
-  });
+  if (input.goalId) await assertLinks(tx, userId, { goalId: input.goalId, milestoneId: null, parentTaskId: null });
+  if (scheduledStart) {
+    const conflicts = await findScheduleConflicts(tx, userId, tz, { start: scheduledStart, end: new Date(scheduledStart.getTime() + minutes * 60_000) });
+    if (conflicts.length) throw new ConflictError(fmtConflicts(conflicts, tz));
+  }
+  const [t] = await tx
+    .insert(s.tasks)
+    .values({
+      userId,
+      title: input.title,
+      priority: input.priority,
+      goalId: input.goalId,
+      estimatedMinutes: input.estimatedMinutes,
+      scheduledStart,
+      scheduledEnd: scheduledStart ? new Date(scheduledStart.getTime() + minutes * 60_000) : null,
+      dueAt: !scheduledStart && input.date ? localToInstant(input.date, "23:59", tz) : null,
+      allowOverlap: false,
+    })
+    .returning();
+  await audit(tx, userId, "task", t!.id, "task.created", { title: t!.title, ...auditData });
+  return t!;
 }
 
 export async function updateTask(userId: string, prefs: Prefs, id: string, input: TaskInput) {
