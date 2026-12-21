@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { purgeMcpTokens } from "@/server/services/mcp-tokens";
 import { processDueReminders } from "@/server/services/reminders";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ async function handle(req: NextRequest) {
   if (!env().CRON_SECRET) return NextResponse.json({ error: "CRON_SECRET is not configured" }, { status: 503 });
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const created = await processDueReminders({ limit: 500 });
+  await purgeMcpTokens();
   return NextResponse.json({ ok: true, fired: created.length });
 }
 

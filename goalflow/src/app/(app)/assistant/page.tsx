@@ -20,7 +20,15 @@ export default async function AssistantPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Assistant" subtitle="Suggestions from your own goals, tasks and time. Nothing changes until you approve it." />
+      <PageHeader
+        title="Assistant"
+        subtitle="Suggestions from your own goals, tasks and time. Nothing changes until you approve it."
+        actions={
+          <LinkButton href="/chat" size="sm" variant="primary">
+            Chat with the assistant
+          </LinkButton>
+        }
+      />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>

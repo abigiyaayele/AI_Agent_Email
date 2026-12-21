@@ -601,6 +601,66 @@ export const aiSuggestions = pgTable(
   (t) => [index("ai_suggestions_user_status_idx").on(t.userId, t.status, t.createdAt)],
 );
 
+// ---------------------------------------------------------------- AI chat and MCP access
+
+/** Short-lived bearer tokens for /api/mcp. Only a SHA-256 hash is stored. */
+export const mcpTokens = pgTable(
+  "mcp_tokens",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    /** Who the token was issued to, e.g. "goalflow-chat". */
+    client: text("client").notNull(),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("mcp_tokens_hash_idx").on(t.tokenHash), index("mcp_tokens_user_idx").on(t.userId, t.expiresAt)],
+);
+
+export const aiConversations = pgTable(
+  "ai_conversations",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("ai_conversations_user_idx").on(t.userId, t.updatedAt)],
+);
+
+export const aiMessages = pgTable(
+  "ai_messages",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    content: text("content").notNull(),
+    /** Names of the MCP tools the assistant called for this reply. */
+    toolCalls: text("tool_calls").array().notNull().default(sql`'{}'::text[]`),
+    /** Suggestions the assistant proposed in this reply, shown as Accept / Dismiss cards. */
+    suggestionIds: uuid("suggestion_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** "ai" or "rules" (built-in fallback when no AI key is configured). */
+    source: text("source", { enum: ["rules", "ai"] }),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ai_messages_conversation_idx").on(t.conversationId, t.createdAt)],
+);
+
 // ---------------------------------------------------------------- audit
 
 export const auditEvents = pgTable(
@@ -635,3 +695,5 @@ export type Snapshot = typeof progressSnapshots.$inferSelect;
 export type Habit = typeof habits.$inferSelect;
 export type HabitCheckin = typeof habitCheckins.$inferSelect;
 export type AiSuggestion = typeof aiSuggestions.$inferSelect;
+export type AiConversation = typeof aiConversations.$inferSelect;
+export type AiMessage = typeof aiMessages.$inferSelect;

@@ -22,6 +22,8 @@ const EnvSchema = z.object({
   AI_PROVIDER: z.enum(["anthropic", "none", ""]).optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z.string().optional(),
+  /** Model for the chat assistant; defaults to AI_MODEL, then claude-opus-5-5. */
+  AI_CHAT_MODEL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

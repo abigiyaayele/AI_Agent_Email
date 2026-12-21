@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/register", "/forgot-password", "/reset-password", "/offline", "/api/cron", "/api/health"];
+const PUBLIC = ["/login", "/register", "/forgot-password", "/reset-password", "/offline", "/api/cron", "/api/health", "/api/mcp"];
 
 /**
  * Cheap edge check: send visitors without a session cookie to the sign-in page.

@@ -150,6 +150,7 @@ export async function applyPlanAction(suggestionId: string, plan: ApplyPlan): Pr
   if (!parsed.success) return { ok: false, error: "The plan has invalid entries.", fieldErrors: fieldErrors(parsed.error) };
   try {
     const res = await acceptSuggestion(user.id, suggestionId, prefs.timezone, parsed.data);
+    if (res.kind !== "goal_plan") return { ok: false, error: "This suggestion is not a goal plan." };
     revalidatePath("/goals", "layout");
     revalidatePath("/suggestions");
     return { ok: true, data: { rootId: res.rootId }, message: `Created ${res.goals} goals and ${res.tasks} tasks.` };

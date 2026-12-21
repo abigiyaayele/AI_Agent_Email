@@ -68,6 +68,19 @@ works as the database: paste its connection string) with **built-in session auth
   Suggestions page or the plan wizard's Approve) runs the normal service in one transaction,
   marks the row `accepted` and records what it created. A row lock makes a double click safe.
   This is the approval step that future AI tools (including MCP) must go through.
+- **MCP endpoint and chat** (`/api/mcp`, `src/server/mcp/`): GoalFlow's tools are served over
+  MCP (Streamable HTTP, SDK v2). Every request needs a bearer token, which is checked against
+  `mcp_tokens` (SHA-256 hash, expiry, revocation, scopes `goalflow.read` / `goalflow.propose`) on
+  every call; tools run as the token's owner only. Read tools: `get_today`, `list_tasks`,
+  `get_task`, `list_habits`, `list_goals`, `get_goal`, `get_calendar`, `get_period_review`,
+  `list_suggestions`, `get_assistant_brief`. The only "write" tool, `propose_tasks`, saves a
+  pending `tasks` suggestion with overlap warnings and creates nothing. Task notes, note bodies
+  and journal text are never returned. The chat page (`/chat`) issues a 5-minute token per reply,
+  connects an MCP client to the same gate and handler (dispatched in-process, so previews work),
+  and revokes the token when the reply is done. The model (Claude via the tool runner, model
+  `AI_CHAT_MODEL` → `AI_MODEL` → `claude-opus-5-5`) receives only that MCP client. Without an
+  API key a rule-based assistant answers through the same MCP tools. Accepting a task proposal
+  inserts every task in one transaction and fails as a whole on a schedule overlap.
 - **Password reset**: single-use links that expire after one hour. Only a SHA-256 hash of the
   token is stored; a new request replaces older links; a successful reset signs out every
   session. Unknown emails get the same answer as known ones. Needs `EMAIL_PROVIDER`.

@@ -98,8 +98,12 @@ export const HABIT_FREQUENCY_LABEL: Record<HabitFrequency, string> = {
 };
 
 /** Kinds of saved proposals (see ai_suggestions). Each kind has its own accept handler. */
-export const SUGGESTION_KINDS = ["goal_plan"] as const;
+export const SUGGESTION_KINDS = ["goal_plan", "tasks"] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
-export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = { goal_plan: "Goal plan" };
+export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = { goal_plan: "Goal plan", tasks: "New tasks" };
 export const SUGGESTION_STATUSES = ["pending", "accepted", "dismissed"] as const;
 export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
+
+/** Scopes for /api/mcp tokens. Read tools need the first; proposal tools need the second. */
+export const MCP_SCOPES = ["goalflow.read", "goalflow.propose"] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];

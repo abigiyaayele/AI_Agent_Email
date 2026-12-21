@@ -1,15 +1,27 @@
 import Link from "next/link";
-import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import {
+  Badge,
+  Card,
+  CardHeader,
+  EmptyState,
+  LinkButton,
+  PageHeader,
+} from "@/components/ui";
 import { SuggestionActions } from "@/components/suggestions/suggestion-actions";
+import { TaskProposal } from "@/components/suggestions/task-proposal";
 import { SUGGESTION_KIND_LABEL } from "@/lib/constants";
 import { formatInstant } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
 import type { AiSuggestion } from "@/server/db/schema";
-import { goalPlanPayload, listSuggestions } from "@/server/services/suggestions";
+import {
+  goalPlanPayload,
+  listSuggestions,
+} from "@/server/services/suggestions";
 
 export const metadata = { title: "Suggestions" };
 
 function summary(row: AiSuggestion) {
+  if (row.kind === "tasks") return null;
   try {
     const { plan } = goalPlanPayload(row);
     const goals = plan.goals.filter((g) => g.include).length;
@@ -23,7 +35,10 @@ function summary(row: AiSuggestion) {
 export default async function SuggestionsPage() {
   const { user, prefs } = await requireAuth();
   const tz = prefs.timezone;
-  const [pending, decided] = await Promise.all([listSuggestions(user.id, ["pending"]), listSuggestions(user.id, ["accepted", "dismissed"], 20)]);
+  const [pending, decided] = await Promise.all([
+    listSuggestions(user.id, ["pending"]),
+    listSuggestions(user.id, ["accepted", "dismissed"], 20),
+  ]);
   return (
     <div className="space-y-5">
       <PageHeader
@@ -39,24 +54,56 @@ export default async function SuggestionsPage() {
         <CardHeader title="Waiting for you" />
         {pending.length ? (
           <ul className="divide-y divide-border">
-            {pending.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium">{row.title}</p>
+            {pending.map((row) =>
+              row.kind === "tasks" ? (
+                <li key={row.id} className="py-3">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
                     <Badge>{SUGGESTION_KIND_LABEL[row.kind]}</Badge>
-                    <Badge tone={row.source === "ai" ? "accent" : "neutral"}>{row.source === "ai" ? "AI-assisted" : "Built-in planner"}</Badge>
+                    <Badge tone={row.source === "ai" ? "accent" : "neutral"}>
+                      {row.source === "ai"
+                        ? "AI assistant"
+                        : "Built-in assistant"}
+                    </Badge>
+                    <span className="text-xs text-muted">
+                      proposed {formatInstant(row.createdAt, tz)}
+                    </span>
                   </div>
-                  <p className="mt-0.5 text-sm text-muted">
-                    {summary(row)} · proposed {formatInstant(row.createdAt, tz)}
-                  </p>
-                </div>
-                <SuggestionActions id={row.id} label={row.title} reviewHref={`/goals/plan?suggestion=${row.id}`} />
-              </li>
-            ))}
+                  <TaskProposal row={row} stay />
+                </li>
+              ) : (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-start justify-between gap-3 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium">{row.title}</p>
+                      <Badge>{SUGGESTION_KIND_LABEL[row.kind]}</Badge>
+                      <Badge tone={row.source === "ai" ? "accent" : "neutral"}>
+                        {row.source === "ai"
+                          ? "AI-assisted"
+                          : "Built-in planner"}
+                      </Badge>
+                    </div>
+                    <p className="mt-0.5 text-sm text-muted">
+                      {summary(row)} · proposed{" "}
+                      {formatInstant(row.createdAt, tz)}
+                    </p>
+                  </div>
+                  <SuggestionActions
+                    id={row.id}
+                    label={row.title}
+                    reviewHref={`/goals/plan?suggestion=${row.id}`}
+                  />
+                </li>
+              ),
+            )}
           </ul>
         ) : (
-          <EmptyState title="No suggestions waiting">When you generate a goal plan, it is saved here until you accept or dismiss it.</EmptyState>
+          <EmptyState title="No suggestions waiting">
+            When you generate a goal plan or the assistant proposes tasks, it is
+            saved here until you accept or dismiss it.
+          </EmptyState>
         )}
       </Card>
       {decided.length ? (
@@ -64,12 +111,23 @@ export default async function SuggestionsPage() {
           <CardHeader title="Recently decided" />
           <ul className="divide-y divide-border">
             {decided.map((row) => {
-              const rootId = typeof row.result?.rootId === "string" ? row.result.rootId : null;
+              const rootId =
+                typeof row.result?.rootId === "string"
+                  ? row.result.rootId
+                  : null;
+              const href = rootId
+                ? `/goals/${rootId}`
+                : row.kind === "tasks" && row.status === "accepted"
+                  ? "/tasks"
+                  : null;
               return (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+                >
                   <span className="min-w-0">
-                    {rootId ? (
-                      <Link href={`/goals/${rootId}`} className="hover:underline">
+                    {href ? (
+                      <Link href={href} className="hover:underline">
                         {row.title}
                       </Link>
                     ) : (
@@ -77,7 +135,9 @@ export default async function SuggestionsPage() {
                     )}
                   </span>
                   <span className="flex items-center gap-2 text-muted">
-                    <Badge tone={row.status === "accepted" ? "ok" : "neutral"}>{row.status === "accepted" ? "Accepted" : "Dismissed"}</Badge>
+                    <Badge tone={row.status === "accepted" ? "ok" : "neutral"}>
+                      {row.status === "accepted" ? "Accepted" : "Dismissed"}
+                    </Badge>
                     {formatInstant(row.decidedAt, tz)}
                   </span>
                 </li>
