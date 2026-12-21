@@ -53,6 +53,7 @@ export const PreferencesSchema = z
     weeklyReviewDay: weekday,
     defaultChannels: z.array(z.enum(CHANNELS)).default(["in_app"]),
     emailReminders: checkbox,
+    aiShareJournal: checkbox,
   })
   .refine((p) => p.preferredEnd > p.preferredStart, { path: ["preferredEnd"], message: "End must be after start" })
   .refine((p) => p.maxDailyHours >= p.availableHoursPerDay, {

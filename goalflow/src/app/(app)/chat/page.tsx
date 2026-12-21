@@ -2,7 +2,8 @@ import Link from "next/link";
 import { inArray, and, eq } from "drizzle-orm";
 import { Badge, Card, PageHeader, cn } from "@/components/ui";
 import { ChatComposer, DeleteConversationButton } from "@/components/assistant/chat-client";
-import { TaskProposal } from "@/components/suggestions/task-proposal";
+import { SuggestionCard } from "@/components/suggestions/suggestion-card";
+import { ASSISTANT_PROMPTS } from "@/lib/assistant-prompts";
 import { features } from "@/lib/env";
 import { formatInstant } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
@@ -12,8 +13,11 @@ import { getConversation, listConversations } from "@/server/services/chat";
 
 export const metadata = { title: "Chat" };
 
+const ACTIONS = Object.values(ASSISTANT_PROMPTS).map((p) => ({ label: p.title, text: p.text }));
+
 const EXAMPLES = [
   "What's on my plate today?",
+  "I did my reading habit",
   "Tomorrow I need to study NestJS for two hours, read 20 pages, and go to the gym at 6 PM",
   "Which goals are behind?",
   "What should I do next?",
@@ -44,7 +48,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
         subtitle={
           ai
             ? "Ask about your day, goals and habits, or describe tasks in plain words. The assistant can only propose changes; you accept or dismiss them."
-            : "GoalFlow's built-in assistant (no AI key is configured). It answers simple questions and turns plain sentences into proposed tasks for you to accept."
+            : "GoalFlow's built-in assistant (no AI key is configured). It answers simple questions, plans your day, coaches your week and turns plain sentences into tasks. Every change waits for you to accept it."
         }
       />
       <div className="grid gap-5 lg:grid-cols-[16rem_1fr]">
@@ -85,7 +89,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
                   <p className="whitespace-pre-wrap">{m.content}</p>
                   {m.suggestionIds.map((id) => {
                     const row = byId.get(id);
-                    return row ? <TaskProposal key={id} row={row} stay /> : null;
+                    return row ? <SuggestionCard key={id} row={row} stay /> : null;
                   })}
                   {m.role === "assistant" ? (
                     <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
@@ -99,7 +103,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
             ))}
           </ol>
           <div className="mt-4">
-            <ChatComposer conversationId={conv?.id ?? null} examples={conv ? [] : EXAMPLES} />
+            <ChatComposer conversationId={conv?.id ?? null} examples={conv ? [] : EXAMPLES} actions={ACTIONS} />
           </div>
         </Card>
       </div>

@@ -152,6 +152,15 @@ export async function quickAddTask(userId: string, prefs: Prefs, input: z.infer<
   return db().transaction((tx) => insertQuickTask(tx, userId, prefs.timezone, input));
 }
 
+/** Adds several quick tasks at once (plain-language entry). All or nothing: an overlap adds none. */
+export async function quickAddTasks(userId: string, prefs: Prefs, inputs: z.infer<typeof QuickTaskSchema>[]) {
+  return db().transaction(async (tx) => {
+    const out: s.Task[] = [];
+    for (const input of inputs) out.push(await insertQuickTask(tx, userId, prefs.timezone, input, { quick: true, plainLanguage: true }));
+    return out;
+  });
+}
+
 /**
  * Inserts one quick task inside the caller's transaction. Scheduled tasks are checked for overlaps
  * and a ConflictError is thrown instead of double-booking. Used by quick add and by accepted proposals.
@@ -292,6 +301,46 @@ export async function rescheduleTask(userId: string, prefs: Prefs, id: string, s
 }
 
 /** Move unfinished tasks to another day without losing their history. */
+/**
+ * Moves one open task to a new day (and optionally a new start time) inside the caller's
+ * transaction, for accepted day plans and reschedules. `expected` is what the task looked like
+ * when the move was proposed: if it has changed since, the move is refused rather than guessed.
+ * Never changes a deadline and never double-books: overlaps throw ConflictError.
+ */
+export async function moveTaskInTx(
+  tx: Executor,
+  userId: string,
+  prefs: Prefs,
+  move: { taskId: string; toDate: string; toTime: string | null; expected: { start: string | null; due: string | null } },
+) {
+  const tz = prefs.timezone;
+  const [t] = await tx.select().from(s.tasks).where(and(eq(s.tasks.id, move.taskId), eq(s.tasks.userId, userId))).for("update");
+  if (!t) throw new TaskError("A task in this plan no longer exists.");
+  if (!OPEN.includes(t.status)) throw new TaskError(`“${t.title}” is already ${t.status === "done" ? "done" : t.status}.`);
+  const iso = (d: Date | null) => d?.toISOString() ?? null;
+  if (iso(t.scheduledStart) !== move.expected.start || iso(t.dueAt) !== move.expected.due)
+    throw new TaskError(`“${t.title}” changed after this was proposed. Dismiss it and ask again.`);
+  const minutes = t.scheduledStart && t.scheduledEnd ? (t.scheduledEnd.getTime() - t.scheduledStart.getTime()) / 60_000 : (t.estimatedMinutes ?? 30);
+  const time = move.toTime ?? (t.scheduledStart ? instantToLocal(t.scheduledStart, tz).time : null);
+  if (!time) throw new TaskError(`“${t.title}” needs a start time to be planned on ${move.toDate}.`);
+  const start = localToInstant(move.toDate, time, tz);
+  const end = new Date(start.getTime() + minutes * 60_000);
+  if (t.dueAt && start >= t.dueAt) throw new TaskError(`“${t.title}” would start after its deadline.`);
+  if (!t.allowOverlap) {
+    const conflicts = await findScheduleConflicts(tx, userId, tz, { id: t.id, start, end });
+    if (conflicts.length) throw new ConflictError(fmtConflicts(conflicts, tz));
+  }
+  const laterDay = t.scheduledStart ? instantToLocal(t.scheduledStart, tz).date < move.toDate : false;
+  const [u] = await tx
+    .update(s.tasks)
+    .set({ scheduledStart: start, scheduledEnd: end, carryOverCount: laterDay ? t.carryOverCount + 1 : t.carryOverCount })
+    .where(eq(s.tasks.id, t.id))
+    .returning();
+  await syncTaskReminders(tx, userId, u!, prefs, undefined);
+  await audit(tx, userId, "task", t.id, "task.rescheduled", { from: iso(t.scheduledStart), to: start.toISOString(), viaSuggestion: true });
+  return u!;
+}
+
 export async function carryOverTasks(userId: string, prefs: Prefs, ids: string[], targetDate: string) {
   const tz = prefs.timezone;
   return db().transaction(async (tx) => {

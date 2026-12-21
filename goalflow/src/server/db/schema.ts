@@ -124,6 +124,8 @@ export const userPreferences = pgTable("user_preferences", {
   weeklyReviewDay: integer("weekly_review_day").notNull().default(7),
   defaultChannels: channel("default_channels").array().notNull().default(sql`'{in_app,push}'::notification_channel[]`),
   emailReminders: boolean("email_reminders").notNull().default(false),
+  /** Send journal and note text to the AI (reviews, assistant). Off by default. */
+  aiShareJournal: boolean("ai_share_journal").notNull().default(false),
   onboarded: boolean("onboarded").notNull().default(false),
   updatedAt: updatedAt(),
 });

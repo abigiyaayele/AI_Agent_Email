@@ -2,7 +2,7 @@ import { and, asc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm"
 import { consistency, dayState, dueToday, streaks, weekProgress, type HabitRule } from "@/lib/domain/habits";
 import { addDays } from "@/lib/domain/periods";
 import type { HabitInput } from "@/lib/validation/habit";
-import { db } from "@/server/db/client";
+import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { audit } from "./audit";
 
@@ -63,13 +63,13 @@ export async function deleteHabit(userId: string, id: string) {
  * Mark a habit done (or not) on a local date. Future dates and dates before the habit started
  * are refused; repeating the same call is harmless.
  */
-export async function setCheckin(userId: string, habitId: string, date: string, done: boolean, today: string) {
-  const [h] = await db().select().from(s.habits).where(and(eq(s.habits.id, habitId), eq(s.habits.userId, userId)));
+export async function setCheckin(userId: string, habitId: string, date: string, done: boolean, today: string, ex: Executor = db()) {
+  const [h] = await ex.select().from(s.habits).where(and(eq(s.habits.id, habitId), eq(s.habits.userId, userId)));
   if (!h) throw new HabitError("Habit not found.");
   if (date > today) throw new HabitError("You can't check in a day that hasn't happened yet.");
   if (date < h.startDate) throw new HabitError("That day is before the habit started. Change its start date to log earlier days.");
-  if (done) await db().insert(s.habitCheckins).values({ userId, habitId, date }).onConflictDoNothing();
-  else await db().delete(s.habitCheckins).where(and(eq(s.habitCheckins.habitId, habitId), eq(s.habitCheckins.userId, userId), eq(s.habitCheckins.date, date)));
+  if (done) await ex.insert(s.habitCheckins).values({ userId, habitId, date }).onConflictDoNothing();
+  else await ex.delete(s.habitCheckins).where(and(eq(s.habitCheckins.habitId, habitId), eq(s.habitCheckins.userId, userId), eq(s.habitCheckins.date, date)));
 }
 
 export type HabitSummary = Awaited<ReturnType<typeof listHabits>>[number];

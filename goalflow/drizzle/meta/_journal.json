@@ -36,6 +36,13 @@
       "when": 1797838291050,
       "tag": "0004_ai_chat_and_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797854481384,
+      "tag": "0005_ai_planner_coach",
+      "breakpoints": true
     }
   ]
 }

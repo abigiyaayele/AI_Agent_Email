@@ -3,6 +3,8 @@ import type { z } from "zod";
 import type { McpScope } from "@/lib/constants";
 import { getPreferences } from "@/server/services/account";
 import { verifyMcpToken, type McpPrincipal } from "@/server/services/mcp-tokens";
+import { ASSISTANT_PROMPTS } from "@/lib/assistant-prompts";
+import * as pt from "./planning-tools";
 import * as t from "./tools";
 
 /**
@@ -42,10 +44,10 @@ function buildServer(p: Principal) {
   const server = new McpServer(
     MCP_SERVER_INFO,
     {
-      capabilities: { tools: { listChanged: false } },
+      capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       instructions:
         "Tools for one person's GoalFlow data: tasks, goals, habits, calendar and reviews. Times are local to the person's time zone. " +
-        "You can read freely. You cannot change anything directly: propose_tasks saves a suggestion that the person must accept in the app.",
+        "You can read freely. You cannot change anything directly: the propose_* tools save suggestions that the person must accept in the app.",
     },
   );
   const has = (scope: McpScope) => p.scopes.includes(scope);
@@ -63,31 +65,57 @@ function buildServer(p: Principal) {
   read("list_goals", "Goals with progress, expected progress and pace. Use the ids with get_goal or propose_tasks.", t.ListGoalsInput, t.listGoalsTool);
   read("get_goal", "One goal with its parents, children, milestones, tasks and remaining effort.", t.IdInput, t.getGoalTool);
   read("get_calendar", "Workload per day (capacity, planned, overload) and the tasks on each day, for up to 31 days.", t.CalendarInput, t.getCalendarTool);
-  read("get_period_review", "Completion, focus time and goal progress for a day, week, month, quarter, half or year. Journal text is never included.", t.ReviewInput, t.getPeriodReviewTool);
+  read("get_period_review", "Completion, focus time and goal progress for a day, week, month, quarter, half or year, plus the previous period. Journal text is included only if the person allowed it in Settings.", t.ReviewInput, t.getPeriodReviewTool);
   read("list_suggestions", "Suggestions waiting for the person's approval (or other statuses).", t.ListSuggestionsInput, t.listSuggestionsTool);
   read("get_assistant_brief", "GoalFlow's built-in advice: the task to do next and current risks.", t.NoInput, (c) => t.getAssistantBriefTool(c));
 
-  if (has("goalflow.propose")) {
+  const source = p.client === "goalflow-chat-rules" ? "rules" : "ai";
+  const PROPOSE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+  const propose = <S extends z.ZodObject>(name: string, description: string, inputSchema: S, run: (c: t.ToolContext, input: z.infer<S>) => Promise<unknown>) =>
     server.registerTool(
-      "propose_tasks",
+      name,
       {
-        description:
-          "Propose new tasks. This does NOT create them: it saves a suggestion the person reviews and accepts or dismisses in GoalFlow. " +
-          "Returns the suggestion id and any warnings, such as overlaps. Tell the person to review it.",
-        inputSchema: t.ProposeTasksInput,
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        description: `${description} This does NOT change anything: it saves a suggestion that the person accepts or dismisses in GoalFlow. Tell them to review it.`,
+        inputSchema: inputSchema as z.ZodObject,
+        annotations: PROPOSE,
         scopeChallenge: requireScopes("goalflow.read", "goalflow.propose"),
       },
-      async (input: z.infer<typeof t.ProposeTasksInput>) => {
+      async (input) => {
         if (!has("goalflow.propose")) return failure("This token may not propose changes.");
         try {
-          return json(await t.proposeTasks(await ctx(), input, p.client === "goalflow-chat-rules" ? "rules" : "ai"));
+          return json(await run(await ctx(), input as z.infer<S>));
         } catch (err) {
           if (err instanceof t.ToolInputError) return failure(err.message);
           throw err;
         }
       },
     );
+
+  if (has("goalflow.propose")) {
+    propose("propose_tasks", "Propose new tasks from what the person described. Returns the suggestion id and warnings such as overlaps.", t.ProposeTasksInput, (c, i) =>
+      t.proposeTasks(c, i, source),
+    );
+    propose(
+      "propose_day_plan",
+      "Propose a schedule for one day: start times for tasks, tasks to postpone, and up to three priorities. Call with only a date to get GoalFlow's own draft from free time and capacity.",
+      pt.DayPlanInput,
+      (c, i) => pt.proposeDayPlan(c, i, source),
+    );
+    propose(
+      "propose_reschedule",
+      "Propose moving tasks to other days or times. Call with no moves to get GoalFlow's own plan for overloaded days in the next two weeks. Deadlines are never changed.",
+      pt.RescheduleInput,
+      (c, i) => pt.proposeReschedule(c, i, source),
+    );
+    propose("propose_habit_checkin", "Propose checking in a habit for today or a past day (or removing a check-in).", pt.HabitCheckinInput, (c, i) =>
+      pt.proposeHabitCheckin(c, i, source),
+    );
+  }
+
+  for (const [name, prompt] of Object.entries(ASSISTANT_PROMPTS)) {
+    server.registerPrompt(name, { title: prompt.title, description: prompt.text }, () => ({
+      messages: [{ role: "user" as const, content: { type: "text" as const, text: prompt.text } }],
+    }));
   }
   return server;
 }

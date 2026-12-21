@@ -1,0 +1,107 @@
+import { AlertTriangle, ArrowRight } from "lucide-react";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/ui";
+import { formatMinutes } from "@/lib/domain/timer";
+import type { AiSuggestion } from "@/server/db/schema";
+import { habitCheckinPayload, schedulePayload, tasksPayload } from "@/server/services/suggestions";
+import { SuggestionActions } from "./suggestion-actions";
+
+/**
+ * A pending proposal (new tasks, a day plan, a reschedule or a habit check-in) with Accept and
+ * Dismiss. Shown in the chat and on the Suggestions page. Goal plans have their own review page.
+ */
+export function SuggestionCard({ row, stay = false }: { row: AiSuggestion; stay?: boolean }) {
+  let body: ReactNode;
+  let warnings: string[] = [];
+  try {
+    if (row.kind === "tasks") {
+      const p = tasksPayload(row);
+      warnings = p.warnings;
+      body = (
+        <ul className="mt-2 space-y-1 text-sm">
+          {p.tasks.map((t, i) => (
+            <li key={i} className="flex flex-wrap items-center gap-x-2">
+              <span>{t.title}</span>
+              <span className="text-xs text-muted">
+                {[t.date ? `${t.date}${t.time ? ` ${t.time}` : ""}` : "No date", t.estimatedMinutes ? formatMinutes(t.estimatedMinutes) : null, t.priority !== "medium" ? `${t.priority[0]!.toUpperCase()}${t.priority.slice(1)} priority` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      );
+    } else if (row.kind === "day_plan" || row.kind === "reschedule") {
+      const p = schedulePayload(row);
+      warnings = p.warnings;
+      const sorted = [...p.moves].sort((a, b) => `${a.toDate} ${a.toTime}`.localeCompare(`${b.toDate} ${b.toTime}`));
+      body = (
+        <div className="mt-2 space-y-2 text-sm">
+          {p.priorities.length ? (
+            <p>
+              <span className="font-medium">Top priorities:</span> {p.priorities.join(", ")}
+            </p>
+          ) : null}
+          <ul className="space-y-1">
+            {sorted.map((m) => (
+              <li key={m.taskId} className="flex flex-wrap items-center gap-x-2">
+                <span className="tabular-nums text-muted">{p.date === m.toDate ? m.toTime : `${m.toDate} ${m.toTime}`}</span>
+                <span>{m.title}</span>
+                {m.fromLabel ? (
+                  <span className="flex items-center gap-1 text-xs text-muted">
+                    was {m.fromLabel} <ArrowRight size={11} aria-hidden />
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {p.notes.length ? (
+            <ul className="space-y-0.5 text-xs text-muted">
+              {p.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      );
+    } else if (row.kind === "habit_checkin") {
+      const p = habitCheckinPayload(row);
+      body = (
+        <p className="mt-2 text-sm">
+          {p.done ? "Mark" : "Unmark"} <span className="font-medium">{p.habitTitle}</span> as done on {p.date}.
+        </p>
+      );
+    } else {
+      return null;
+    }
+  } catch {
+    return <p className="text-sm text-muted">This suggestion can no longer be applied.</p>;
+  }
+  return (
+    <div className="rounded-lg border border-border bg-surface p-3 text-fg" data-testid="suggestion-card" data-kind={row.kind}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium">{row.title}</p>
+        {row.status === "pending" ? (
+          <Badge tone="warn">Waiting for you</Badge>
+        ) : (
+          <Badge tone={row.status === "accepted" ? "ok" : "neutral"}>{row.status === "accepted" ? "Accepted" : "Dismissed"}</Badge>
+        )}
+      </div>
+      {body}
+      {warnings.length ? (
+        <ul className="mt-2 space-y-1 text-xs text-warn">
+          {warnings.map((w, i) => (
+            <li key={i} className="flex items-start gap-1">
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden /> {w}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {row.status === "pending" ? (
+        <div className="mt-3">
+          <SuggestionActions id={row.id} label={row.title} stay={stay} />
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -161,6 +161,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <input type="checkbox" name="emailReminders" defaultChecked={prefs.emailReminders} />
               Send email reminders {f.email ? null : <Badge tone="warn">email not set up on server</Badge>}
             </label>
+            <fieldset className="mt-3">
+              <legend className="mb-1 text-sm font-medium">AI and privacy</legend>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="aiShareJournal" defaultChecked={prefs.aiShareJournal} className="mt-1" />
+                <span>
+                  Let the AI read my journal and notes
+                  <span className="block text-xs text-muted">
+                    Off by default. When on, AI reviews and the chat assistant can use journal and note text to coach you. Task and goal titles are always shared with the AI
+                    {f.ai ? "" : " (AI is not set up on this server, so nothing is sent)"}.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
           </div>
           <SubmitButton>Save settings</SubmitButton>
         </ActionForm>

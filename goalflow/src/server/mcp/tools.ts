@@ -236,8 +236,10 @@ export async function getPeriodReviewTool(ctx: ToolContext, input: z.infer<typeo
   const date = input.date ?? todayIn(ctx.prefs.timezone, ctx.now);
   const r = await periodReview(ctx.userId, ctx.prefs, input.type, date, ctx.now);
   const m = r.metrics;
-  // Notes and journal text are left out on purpose: they stay private to the person.
+  // Journal and note text is shared only if the person turned it on in Settings.
+  const journal = ctx.prefs.aiShareJournal ? r.notes.slice(0, 10).map((n) => ({ title: n.title, kind: n.kind, date: n.journalDate, excerpt: n.body.slice(0, 600) })) : undefined;
   return {
+    ...(journal ? { journal } : { journal: "Not shared. The person can allow it in Settings." }),
     period: { type: input.type, start: r.period.start, end: r.period.end, label: r.period.label },
     metrics: {
       planned: m.planned,
@@ -279,6 +281,16 @@ export async function getAssistantBriefTool(ctx: ToolContext) {
 
 export class ToolInputError extends Error {}
 
+/** Refuses new proposals while too many are already waiting for the person. */
+export async function assertProposalRoom(userId: string) {
+  const pending = await db()
+    .select({ id: s.aiSuggestions.id })
+    .from(s.aiSuggestions)
+    .where(and(eq(s.aiSuggestions.userId, userId), eq(s.aiSuggestions.status, "pending")))
+    .limit(MAX_PENDING_SUGGESTIONS);
+  if (pending.length >= MAX_PENDING_SUGGESTIONS) throw new ToolInputError("There are too many suggestions waiting for review. Ask the person to accept or dismiss some first.");
+}
+
 /**
  * Saves a pending "tasks" suggestion for the person to accept or dismiss. Checks goal links,
  * past dates and overlaps now, so the person sees problems before deciding. Creates no tasks.
@@ -287,12 +299,7 @@ export async function proposeTasks(ctx: ToolContext, input: z.infer<typeof Propo
   const { userId, prefs } = ctx;
   const tz = prefs.timezone;
   const today = todayIn(tz, ctx.now);
-  const pending = await db()
-    .select({ id: s.aiSuggestions.id })
-    .from(s.aiSuggestions)
-    .where(and(eq(s.aiSuggestions.userId, userId), eq(s.aiSuggestions.status, "pending")))
-    .limit(MAX_PENDING_SUGGESTIONS);
-  if (pending.length >= MAX_PENDING_SUGGESTIONS) throw new ToolInputError("There are too many suggestions waiting for review. Ask the person to accept or dismiss some first.");
+  await assertProposalRoom(userId);
 
   const goalIds = [...new Set(input.tasks.map((t) => t.goalId).filter((x): x is string => Boolean(x)))];
   const ownGoals = goalIds.length
