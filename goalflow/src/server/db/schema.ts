@@ -38,7 +38,8 @@ import {
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 const id = () => uuid("id").primaryKey().defaultRandom();
-const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const createdAt = () =>
+  timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
   timestamp("updated_at", { withTimezone: true })
     .notNull()
@@ -84,9 +85,14 @@ export const sessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     userAgent: text("user_agent"),
     createdAt: createdAt(),
-    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
-  (t) => [uniqueIndex("sessions_token_hash_idx").on(t.tokenHash), index("sessions_user_idx").on(t.userId)],
+  (t) => [
+    uniqueIndex("sessions_token_hash_idx").on(t.tokenHash),
+    index("sessions_user_idx").on(t.userId),
+  ],
 );
 
 export const rateLimits = pgTable("rate_limits", {
@@ -95,34 +101,53 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull().default(0),
 });
 
-export type Commitment = { label: string; days: number[]; start: string; end: string };
+export type Commitment = {
+  label: string;
+  days: number[];
+  start: string;
+  end: string;
+};
 
 export const userPreferences = pgTable("user_preferences", {
   userId: uuid("user_id")
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull().default("UTC"),
-  theme: text("theme", { enum: ["system", "light", "dark"] }).notNull().default("system"),
+  theme: text("theme", { enum: ["system", "light", "dark"] })
+    .notNull()
+    .default("system"),
   /** 1 = Monday ... 7 = Sunday (ISO). */
   weekStartsOn: integer("week_starts_on").notNull().default(1),
   /** ISO weekdays the user works on. */
-  workingDays: integer("working_days").array().notNull().default(sql`'{1,2,3,4,5}'::integer[]`),
-  availableHoursPerDay: doublePrecision("available_hours_per_day").notNull().default(4),
+  workingDays: integer("working_days")
+    .array()
+    .notNull()
+    .default(sql`'{1,2,3,4,5}'::integer[]`),
+  availableHoursPerDay: doublePrecision("available_hours_per_day")
+    .notNull()
+    .default(4),
   maxDailyHours: doublePrecision("max_daily_hours").notNull().default(8),
   preferredStart: text("preferred_start").notNull().default("09:00"),
   preferredEnd: text("preferred_end").notNull().default("17:00"),
   sleepStart: text("sleep_start").notNull().default("23:00"),
   sleepEnd: text("sleep_end").notNull().default("07:00"),
-  personalHoursPerDay: doublePrecision("personal_hours_per_day").notNull().default(3),
+  personalHoursPerDay: doublePrecision("personal_hours_per_day")
+    .notNull()
+    .default(3),
   breakMinutes: integer("break_minutes").notNull().default(10),
   bufferMinutes: integer("buffer_minutes").notNull().default(5),
   pomodoroFocusMinutes: integer("pomodoro_focus_minutes").notNull().default(25),
   pomodoroBreakMinutes: integer("pomodoro_break_minutes").notNull().default(5),
-  allowParallelTimers: boolean("allow_parallel_timers").notNull().default(false),
+  allowParallelTimers: boolean("allow_parallel_timers")
+    .notNull()
+    .default(false),
   dailyPlanTime: text("daily_plan_time").notNull().default("08:00"),
   dailyReviewTime: text("daily_review_time").notNull().default("20:00"),
   weeklyReviewDay: integer("weekly_review_day").notNull().default(7),
-  defaultChannels: channel("default_channels").array().notNull().default(sql`'{in_app,push}'::notification_channel[]`),
+  defaultChannels: channel("default_channels")
+    .array()
+    .notNull()
+    .default(sql`'{in_app,push}'::notification_channel[]`),
   emailReminders: boolean("email_reminders").notNull().default(false),
   /** Send journal and note text to the AI (reviews, assistant). Off by default. */
   aiShareJournal: boolean("ai_share_journal").notNull().default(false),
@@ -139,7 +164,9 @@ export const schedules = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     label: text("label").notNull(),
-    kind: text("kind", { enum: ["commitment", "focus_block"] }).notNull().default("commitment"),
+    kind: text("kind", { enum: ["commitment", "focus_block"] })
+      .notNull()
+      .default("commitment"),
     /** ISO weekdays this block repeats on. */
     days: integer("days").array().notNull(),
     startTime: text("start_time").notNull(),
@@ -176,7 +203,9 @@ export const goals = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    parentId: uuid("parent_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => goals.id, {
+      onDelete: "set null",
+    }),
     level: goalLevel("level").notNull(),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
@@ -235,10 +264,14 @@ export const progressSnapshots = pgTable(
     goalId: uuid("goal_id")
       .notNull()
       .references(() => goals.id, { onDelete: "cascade" }),
-    capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
+    capturedAt: timestamp("captured_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     value: doublePrecision("value"),
     progressPct: doublePrecision("progress_pct").notNull(),
-    source: text("source", { enum: ["manual", "auto"] }).notNull().default("manual"),
+    source: text("source", { enum: ["manual", "auto"] })
+      .notNull()
+      .default("manual"),
     note: text("note"),
   },
   (t) => [index("snapshots_goal_idx").on(t.goalId, t.capturedAt)],
@@ -253,9 +286,16 @@ export const tasks = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
-    milestoneId: uuid("milestone_id").references(() => goalMilestones.id, { onDelete: "set null" }),
-    parentTaskId: uuid("parent_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "cascade" }),
+    goalId: uuid("goal_id").references(() => goals.id, {
+      onDelete: "set null",
+    }),
+    milestoneId: uuid("milestone_id").references(() => goalMilestones.id, {
+      onDelete: "set null",
+    }),
+    parentTaskId: uuid("parent_task_id").references(
+      (): AnyPgColumn => tasks.id,
+      { onDelete: "cascade" },
+    ),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     notes: text("notes").notNull().default(""),
@@ -270,11 +310,17 @@ export const tasks = pgTable(
     /** Cached sum of focus work-session minutes (kept in sync by the timer service). */
     actualMinutes: integer("actual_minutes").notNull().default(0),
     allowOverlap: boolean("allow_overlap").notNull().default(false),
-    recurringRuleId: uuid("recurring_rule_id").references(() => recurringRules.id, { onDelete: "set null" }),
+    recurringRuleId: uuid("recurring_rule_id").references(
+      () => recurringRules.id,
+      { onDelete: "set null" },
+    ),
     /** For generated recurring instances, the template task. */
-    recurrenceParentId: uuid("recurrence_parent_id").references((): AnyPgColumn => tasks.id, {
-      onDelete: "set null",
-    }),
+    recurrenceParentId: uuid("recurrence_parent_id").references(
+      (): AnyPgColumn => tasks.id,
+      {
+        onDelete: "set null",
+      },
+    ),
     carryOverCount: integer("carry_over_count").notNull().default(0),
     sortOrder: integer("sort_order").notNull().default(0),
     completedAt: timestamp("completed_at", { withTimezone: true }),
@@ -334,9 +380,15 @@ export const workSessions = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    kind: text("kind", { enum: ["focus", "break"] }).notNull().default("focus"),
-    source: text("source", { enum: ["timer", "pomodoro", "manual"] }).notNull().default("timer"),
+    taskId: uuid("task_id").references(() => tasks.id, {
+      onDelete: "set null",
+    }),
+    kind: text("kind", { enum: ["focus", "break"] })
+      .notNull()
+      .default("focus"),
+    source: text("source", { enum: ["timer", "pomodoro", "manual"] })
+      .notNull()
+      .default("timer"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     /** When set, the session is currently paused since this instant. */
@@ -352,7 +404,9 @@ export const workSessions = pgTable(
   (t) => [
     index("sessions_user_started_idx").on(t.userId, t.startedAt),
     index("work_sessions_task_idx").on(t.taskId),
-    index("work_sessions_active_idx").on(t.userId).where(sql`${t.endedAt} is null`),
+    index("work_sessions_active_idx")
+      .on(t.userId)
+      .where(sql`${t.endedAt} is null`),
   ],
 );
 
@@ -373,22 +427,32 @@ export const reminders = pgTable(
     url: text("url"),
     /** Minutes before the task start / deadline (task-relative reminders). */
     offsetMinutes: integer("offset_minutes"),
-    recurringRuleId: uuid("recurring_rule_id").references(() => recurringRules.id, { onDelete: "set null" }),
+    recurringRuleId: uuid("recurring_rule_id").references(
+      () => recurringRules.id,
+      { onDelete: "set null" },
+    ),
     /** Next instant this reminder is due (UTC). Null when finished. */
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }),
     snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
-    channels: channel("channels").array().notNull().default(sql`'{in_app}'::notification_channel[]`),
+    channels: channel("channels")
+      .array()
+      .notNull()
+      .default(sql`'{in_app}'::notification_channel[]`),
     active: boolean("active").notNull().default(true),
     lastFiredAt: timestamp("last_fired_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("reminders_due_idx").on(t.nextFireAt).where(sql`${t.active} and ${t.nextFireAt} is not null`),
+    index("reminders_due_idx")
+      .on(t.nextFireAt)
+      .where(sql`${t.active} and ${t.nextFireAt} is not null`),
     index("reminders_user_idx").on(t.userId),
     uniqueIndex("reminders_system_kind_idx")
       .on(t.userId, t.kind)
-      .where(sql`${t.taskId} is null and ${t.goalId} is null and ${t.kind} <> 'custom'`),
+      .where(
+        sql`${t.taskId} is null and ${t.goalId} is null and ${t.kind} <> 'custom'`,
+      ),
   ],
 );
 
@@ -399,13 +463,18 @@ export const notifications = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    reminderId: uuid("reminder_id").references(() => reminders.id, { onDelete: "set null" }),
+    reminderId: uuid("reminder_id").references(() => reminders.id, {
+      onDelete: "set null",
+    }),
     /** Idempotency key: one notification per reminder occurrence, even if a job retries. */
     fireKey: text("fire_key").notNull(),
     title: text("title").notNull(),
     body: text("body").notNull().default(""),
     url: text("url"),
-    deliveredChannels: channel("delivered_channels").array().notNull().default(sql`'{}'::notification_channel[]`),
+    deliveredChannels: channel("delivered_channels")
+      .array()
+      .notNull()
+      .default(sql`'{}'::notification_channel[]`),
     deliveryErrors: jsonb("delivery_errors").$type<Record<string, string>>(),
     readAt: timestamp("read_at", { withTimezone: true }),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
@@ -445,9 +514,14 @@ export const reviewReports = pgTable(
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
     /** Snapshot of computed metrics at the time the review was saved. */
-    metrics: jsonb("metrics").$type<Record<string, unknown>>().notNull().default({}),
+    metrics: jsonb("metrics")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     summary: text("summary").notNull().default(""),
-    summarySource: text("summary_source", { enum: ["none", "rules", "ai"] }).notNull().default("none"),
+    summarySource: text("summary_source", { enum: ["none", "rules", "ai"] })
+      .notNull()
+      .default("none"),
     wins: text("wins").notNull().default(""),
     obstacles: text("obstacles").notNull().default(""),
     lessons: text("lessons").notNull().default(""),
@@ -456,7 +530,9 @@ export const reviewReports = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("reviews_period_idx").on(t.userId, t.periodType, t.periodStart)],
+  (t) => [
+    uniqueIndex("reviews_period_idx").on(t.userId, t.periodType, t.periodStart),
+  ],
 );
 
 export const notes = pgTable(
@@ -469,10 +545,19 @@ export const notes = pgTable(
     kind: noteKind("kind").notNull().default("quick"),
     title: text("title").notNull().default(""),
     body: text("body").notNull().default(""),
-    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
-    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    workSessionId: uuid("work_session_id").references(() => workSessions.id, { onDelete: "set null" }),
-    reviewReportId: uuid("review_report_id").references(() => reviewReports.id, { onDelete: "set null" }),
+    goalId: uuid("goal_id").references(() => goals.id, {
+      onDelete: "set null",
+    }),
+    taskId: uuid("task_id").references(() => tasks.id, {
+      onDelete: "set null",
+    }),
+    workSessionId: uuid("work_session_id").references(() => workSessions.id, {
+      onDelete: "set null",
+    }),
+    reviewReportId: uuid("review_report_id").references(
+      () => reviewReports.id,
+      { onDelete: "set null" },
+    ),
     journalDate: date("journal_date"),
     favorite: boolean("favorite").notNull().default(false),
     search: tsvector("search").generatedAlwaysAs(
@@ -484,7 +569,9 @@ export const notes = pgTable(
   (t) => [
     index("notes_user_idx").on(t.userId, t.updatedAt),
     index("notes_search_idx").using("gin", t.search),
-    uniqueIndex("notes_journal_day_idx").on(t.userId, t.journalDate).where(sql`${t.kind} = 'journal'`),
+    uniqueIndex("notes_journal_day_idx")
+      .on(t.userId, t.journalDate)
+      .where(sql`${t.kind} = 'journal'`),
   ],
 );
 
@@ -522,12 +609,19 @@ export const habits = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    goalId: uuid("goal_id").references(() => goals.id, {
+      onDelete: "set null",
+    }),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
-    frequency: text("frequency", { enum: HABIT_FREQUENCIES }).notNull().default("daily"),
+    frequency: text("frequency", { enum: HABIT_FREQUENCIES })
+      .notNull()
+      .default("daily"),
     /** ISO weekdays (1 = Monday) the habit is due on; used when frequency is "specific_days". */
-    daysOfWeek: integer("days_of_week").array().notNull().default(sql`'{1,2,3,4,5,6,7}'::integer[]`),
+    daysOfWeek: integer("days_of_week")
+      .array()
+      .notNull()
+      .default(sql`'{1,2,3,4,5,6,7}'::integer[]`),
     /** Check-ins needed per week; used when frequency is "weekly". */
     timesPerWeek: integer("times_per_week").notNull().default(3),
     /** First local date the habit counts from (streaks and consistency never look earlier). */
@@ -554,7 +648,10 @@ export const habitCheckins = pgTable(
     date: date("date").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("habit_checkins_day_idx").on(t.habitId, t.date), index("habit_checkins_user_idx").on(t.userId, t.date)],
+  (t) => [
+    uniqueIndex("habit_checkins_day_idx").on(t.habitId, t.date),
+    index("habit_checkins_user_idx").on(t.userId, t.date),
+  ],
 );
 
 // ---------------------------------------------------------------- password reset
@@ -572,7 +669,10 @@ export const passwordResetTokens = pgTable(
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("password_reset_token_hash_idx").on(t.tokenHash), index("password_reset_user_idx").on(t.userId)],
+  (t) => [
+    uniqueIndex("password_reset_token_hash_idx").on(t.tokenHash),
+    index("password_reset_user_idx").on(t.userId),
+  ],
 );
 
 // ---------------------------------------------------------------- AI suggestions
@@ -593,14 +693,20 @@ export const aiSuggestions = pgTable(
     /** Kind-specific proposal, validated again on accept. */
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
     /** "rules" (built-in planner) or "ai". */
-    source: text("source", { enum: ["rules", "ai"] }).notNull().default("rules"),
-    status: text("status", { enum: SUGGESTION_STATUSES }).notNull().default("pending"),
+    source: text("source", { enum: ["rules", "ai"] })
+      .notNull()
+      .default("rules"),
+    status: text("status", { enum: SUGGESTION_STATUSES })
+      .notNull()
+      .default("pending"),
     /** What accepting created, e.g. { rootId, goals, tasks }. */
     result: jsonb("result").$type<Record<string, unknown>>(),
     createdAt: createdAt(),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
   },
-  (t) => [index("ai_suggestions_user_status_idx").on(t.userId, t.status, t.createdAt)],
+  (t) => [
+    index("ai_suggestions_user_status_idx").on(t.userId, t.status, t.createdAt),
+  ],
 );
 
 // ---------------------------------------------------------------- AI chat and MCP access
@@ -619,9 +725,105 @@ export const mcpTokens = pgTable(
     scopes: text("scopes").array().notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** Set for tokens issued to an outside app through OAuth; revoking the grant revokes them. */
+    grantId: uuid("grant_id").references((): AnyPgColumn => oauthGrants.id, {
+      onDelete: "cascade",
+    }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("mcp_tokens_hash_idx").on(t.tokenHash), index("mcp_tokens_user_idx").on(t.userId, t.expiresAt)],
+  (t) => [
+    uniqueIndex("mcp_tokens_hash_idx").on(t.tokenHash),
+    index("mcp_tokens_user_idx").on(t.userId, t.expiresAt),
+    index("mcp_tokens_grant_idx").on(t.grantId),
+  ],
+);
+
+/**
+ * Outside apps that can ask a person to connect (OAuth 2.1 public clients). The id is either the
+ * URL of the app's Client ID Metadata Document, fetched and cached, or an id issued by dynamic
+ * registration. Not user-owned: a row only describes the app.
+ */
+export const oauthClients = pgTable("oauth_clients", {
+  clientId: text("client_id").primaryKey(),
+  kind: text("kind").notNull(),
+  clientName: text("client_name").notNull(),
+  clientUri: text("client_uri"),
+  redirectUris: text("redirect_uris").array().notNull(),
+  /** For metadata documents: when the cached copy must be fetched again. */
+  refreshAfter: timestamp("refresh_after", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** One person's permission for one app. Revoking it signs the app out everywhere. */
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: "cascade" }),
+    scopes: text("scopes").array().notNull(),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("oauth_grants_user_idx").on(t.userId, t.revokedAt),
+    index("oauth_grants_client_idx").on(t.clientId),
+  ],
+);
+
+/** Single-use authorization codes (stored hashed, valid for two minutes, PKCE S256 only). */
+export const oauthCodes = pgTable(
+  "oauth_codes",
+  {
+    id: id(),
+    codeHash: text("code_hash").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    scopes: text("scopes").array().notNull(),
+    resource: text("resource").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("oauth_codes_hash_idx").on(t.codeHash)],
+);
+
+/** Refresh tokens (stored hashed). Each one works once; using it again revokes the whole grant. */
+export const oauthRefreshTokens = pgTable(
+  "oauth_refresh_tokens",
+  {
+    id: id(),
+    tokenHash: text("token_hash").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: "cascade" }),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("oauth_refresh_tokens_hash_idx").on(t.tokenHash),
+    index("oauth_refresh_tokens_grant_idx").on(t.grantId),
+  ],
 );
 
 export const aiConversations = pgTable(
@@ -651,16 +853,24 @@ export const aiMessages = pgTable(
     role: text("role", { enum: ["user", "assistant"] }).notNull(),
     content: text("content").notNull(),
     /** Names of the MCP tools the assistant called for this reply. */
-    toolCalls: text("tool_calls").array().notNull().default(sql`'{}'::text[]`),
+    toolCalls: text("tool_calls")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /** Suggestions the assistant proposed in this reply, shown as Accept / Dismiss cards. */
-    suggestionIds: uuid("suggestion_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    suggestionIds: uuid("suggestion_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     /** "ai" or "rules" (built-in fallback when no AI key is configured). */
     source: text("source", { enum: ["rules", "ai"] }),
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     createdAt: createdAt(),
   },
-  (t) => [index("ai_messages_conversation_idx").on(t.conversationId, t.createdAt)],
+  (t) => [
+    index("ai_messages_conversation_idx").on(t.conversationId, t.createdAt),
+  ],
 );
 
 // ---------------------------------------------------------------- audit
@@ -678,7 +888,10 @@ export const auditEvents = pgTable(
     data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [index("audit_entity_idx").on(t.entityType, t.entityId), index("audit_user_idx").on(t.userId, t.createdAt)],
+  (t) => [
+    index("audit_entity_idx").on(t.entityType, t.entityId),
+    index("audit_user_idx").on(t.userId, t.createdAt),
+  ],
 );
 
 export type User = typeof users.$inferSelect;
@@ -699,3 +912,5 @@ export type HabitCheckin = typeof habitCheckins.$inferSelect;
 export type AiSuggestion = typeof aiSuggestions.$inferSelect;
 export type AiConversation = typeof aiConversations.$inferSelect;
 export type AiMessage = typeof aiMessages.$inferSelect;
+export type OauthClient = typeof oauthClients.$inferSelect;
+export type OauthGrant = typeof oauthGrants.$inferSelect;

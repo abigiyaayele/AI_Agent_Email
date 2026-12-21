@@ -6,6 +6,7 @@ import { z } from "zod";
 import { PreferencesSchema, ScheduleSchema } from "@/lib/validation/account";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
 import { destroySession, requireAuth } from "@/server/auth/session";
+import { disconnectApp } from "@/server/oauth/service";
 import {
   AccountError,
   addSchedule,
@@ -81,4 +82,12 @@ export async function deleteAccountAction(_prev: unknown, fd: FormData): Promise
   }
   await destroySession();
   redirect("/register");
+}
+
+export async function disconnectAppAction(grantId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  if (!z.string().uuid().safeParse(grantId).success) return { ok: false, error: "Unknown app." };
+  if (!(await disconnectApp(user.id, grantId))) return { ok: false, error: "That app was already removed." };
+  revalidatePath("/settings");
+  return { ok: true, message: "App removed." };
 }

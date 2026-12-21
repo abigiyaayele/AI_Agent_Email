@@ -4,6 +4,7 @@ import type { McpScope } from "@/lib/constants";
 import { getPreferences } from "@/server/services/account";
 import { verifyMcpToken, type McpPrincipal } from "@/server/services/mcp-tokens";
 import { ASSISTANT_PROMPTS } from "@/lib/assistant-prompts";
+import { mcpResource, protectedResourceMetadataUrl } from "@/server/oauth/config";
 import * as pt from "./planning-tools";
 import * as t from "./tools";
 
@@ -18,16 +19,35 @@ type Principal = McpPrincipal & { authInfo: AuthInfo };
 
 const principalOf = (authInfo?: AuthInfo): McpPrincipal | null => (authInfo?.extra?.principal as McpPrincipal | undefined) ?? null;
 
-const gate = requireBearerAuth({
-  verifier: {
-    async verifyAccessToken(token: string): Promise<AuthInfo> {
-      const p = await verifyMcpToken(token);
-      if (!p) throw new OAuthError(OAuthErrorCode.InvalidToken, "The token is unknown, expired or revoked.");
-      return { token, clientId: p.client, scopes: p.scopes, expiresAt: Math.floor(p.expiresAt.getTime() / 1000), extra: { principal: p } };
-    },
+const verifier = {
+  async verifyAccessToken(token: string): Promise<AuthInfo> {
+    const p = await verifyMcpToken(token);
+    if (!p) throw new OAuthError(OAuthErrorCode.InvalidToken, "The token is unknown, expired or revoked.");
+    // Every GoalFlow access token is minted for this one endpoint, so its audience is this resource.
+    return { token, clientId: p.client, scopes: p.scopes, expiresAt: Math.floor(p.expiresAt.getTime() / 1000), resource: new URL(mcpResource()), extra: { principal: p } };
   },
-  requiredScopes: ["goalflow.read"] satisfies McpScope[],
-});
+};
+
+let gateFor: { url: string; gate: ReturnType<typeof requireBearerAuth> } | null = null;
+/**
+ * Bearer check for /api/mcp. A 401 points apps at the protected resource metadata
+ * (WWW-Authenticate: Bearer resource_metadata=...), which is how they discover GoalFlow's sign-in.
+ */
+function gate() {
+  const url = protectedResourceMetadataUrl();
+  if (gateFor?.url !== url) {
+    gateFor = {
+      url,
+      gate: requireBearerAuth({
+        verifier,
+        requiredScopes: ["goalflow.read"] satisfies McpScope[],
+        resourceMetadataUrl: url,
+        expectedResource: new URL(mcpResource()),
+      }),
+    };
+  }
+  return gateFor.gate;
+}
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
@@ -129,7 +149,7 @@ const handler = createMcpHandler(({ authInfo }) => {
 
 /** The full endpoint: bearer check on every request, then the MCP handler. */
 export async function handleMcpRequest(request: Request): Promise<Response> {
-  const auth = await gate(request);
+  const auth = await gate()(request);
   if (auth instanceof Response) return auth;
   return handler.fetch(request, { authInfo: auth });
 }

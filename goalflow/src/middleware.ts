@@ -1,6 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/register", "/forgot-password", "/reset-password", "/offline", "/api/cron", "/api/health", "/api/mcp"];
+const PUBLIC = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/offline",
+  "/api/cron",
+  "/api/health",
+  "/api/mcp",
+  // Sign-in for outside apps. /oauth/authorize is not listed: it needs a signed-in person.
+  "/.well-known",
+  "/oauth/token",
+  "/oauth/register",
+  "/oauth/revoke",
+];
 
 /**
  * Cheap edge check: send visitors without a session cookie to the sign-in page.
