@@ -8,7 +8,7 @@ import {
   PageHeader,
 } from "@/components/ui";
 import { SuggestionActions } from "@/components/suggestions/suggestion-actions";
-import { TaskProposal } from "@/components/suggestions/task-proposal";
+import { SuggestionCard } from "@/components/suggestions/suggestion-card";
 import { SUGGESTION_KIND_LABEL } from "@/lib/constants";
 import { formatInstant } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
@@ -21,7 +21,7 @@ import {
 export const metadata = { title: "Suggestions" };
 
 function summary(row: AiSuggestion) {
-  if (row.kind === "tasks") return null;
+  if (row.kind !== "goal_plan") return null;
   try {
     const { plan } = goalPlanPayload(row);
     const goals = plan.goals.filter((g) => g.include).length;
@@ -55,7 +55,7 @@ export default async function SuggestionsPage() {
         {pending.length ? (
           <ul className="divide-y divide-border">
             {pending.map((row) =>
-              row.kind === "tasks" ? (
+              row.kind !== "goal_plan" ? (
                 <li key={row.id} className="py-3">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     <Badge>{SUGGESTION_KIND_LABEL[row.kind]}</Badge>
@@ -68,7 +68,7 @@ export default async function SuggestionsPage() {
                       proposed {formatInstant(row.createdAt, tz)}
                     </span>
                   </div>
-                  <TaskProposal row={row} stay />
+                  <SuggestionCard row={row} stay />
                 </li>
               ) : (
                 <li
@@ -101,7 +101,7 @@ export default async function SuggestionsPage() {
           </ul>
         ) : (
           <EmptyState title="No suggestions waiting">
-            When you generate a goal plan or the assistant proposes tasks, it is
+            When you generate a goal plan or the assistant proposes tasks, a day plan or other changes, it is
             saved here until you accept or dismiss it.
           </EmptyState>
         )}
@@ -117,9 +117,13 @@ export default async function SuggestionsPage() {
                   : null;
               const href = rootId
                 ? `/goals/${rootId}`
-                : row.kind === "tasks" && row.status === "accepted"
-                  ? "/tasks"
-                  : null;
+                : row.status !== "accepted"
+                  ? null
+                  : row.kind === "habit_checkin"
+                    ? "/habits"
+                    : row.kind === "goal_plan"
+                      ? null
+                      : "/tasks";
               return (
                 <li
                   key={row.id}

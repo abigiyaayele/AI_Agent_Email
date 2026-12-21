@@ -5,16 +5,17 @@ import { z } from "zod";
 import type { ActionResult } from "@/lib/validation/common";
 import { requireAuth } from "@/server/auth/session";
 import { GoalError } from "@/server/services/goals";
+import { HabitError } from "@/server/services/habits";
 import { ConflictError, conflictMessage, TaskError } from "@/server/services/tasks";
 import { acceptSuggestion, dismissSuggestion, SuggestionError } from "@/server/services/suggestions";
 
 const id = z.string().uuid();
 
 function suggestionError(err: unknown, tz = "UTC"): ActionResult {
-  if (err instanceof SuggestionError || err instanceof GoalError || err instanceof TaskError) return { ok: false, error: err.message };
+  if (err instanceof SuggestionError || err instanceof GoalError || err instanceof TaskError || err instanceof HabitError) return { ok: false, error: err.message };
   if (err instanceof ConflictError) {
     const first = conflictMessage(err, tz)[0];
-    return { ok: false, error: `Nothing was added: a task overlaps “${first?.label ?? "another item"}”${first ? ` (${first.start}–${first.end})` : ""}. Dismiss it and ask again with another time.` };
+    return { ok: false, error: `Nothing was changed: a task overlaps “${first?.label ?? "another item"}”${first ? ` (${first.start}–${first.end})` : ""}. Dismiss it and ask again with another time.` };
   }
   throw err;
 }
@@ -32,6 +33,18 @@ export async function acceptSuggestionAction(suggestionId: string): Promise<Acti
       revalidatePath("/today");
       return { ok: true, data: { href: "/tasks" }, message: `Added ${res.tasks} task${res.tasks === 1 ? "" : "s"}.` };
     }
+    if (res.kind === "day_plan" || res.kind === "reschedule") {
+      revalidatePath("/tasks");
+      revalidatePath("/today");
+      revalidatePath("/calendar");
+      return { ok: true, data: { href: res.date ? `/today?date=${res.date}` : "/calendar" }, message: `Moved ${res.moved} task${res.moved === 1 ? "" : "s"}.` };
+    }
+    if (res.kind === "habit_checkin") {
+      revalidatePath("/habits", "layout");
+      revalidatePath("/today");
+      return { ok: true, data: { href: `/habits/${res.habitId}` }, message: res.done ? "Habit checked in." : "Check-in removed." };
+    }
+    if (res.kind !== "goal_plan") throw new Error("unreachable");
     revalidatePath("/goals", "layout");
     return { ok: true, data: { href: `/goals/${res.rootId}` }, message: `Created ${res.goals} goals and ${res.tasks} tasks.` };
   } catch (err) {

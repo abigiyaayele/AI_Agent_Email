@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, Input, LinkButton, PageHeader, Select, buttonClass, cn } from "@/components/ui";
 import { NewTaskButton, QuickAdd, TaskBoard, TaskListView } from "@/components/tasks/task-list";
 import { PRIORITIES, TASK_STATUS_LABEL, TASK_STATUSES, type Priority, type TaskStatus } from "@/lib/constants";
+import { SmartAdd } from "@/components/tasks/smart-add";
 import { addDays, todayIn } from "@/lib/domain/periods";
 import { titleCase } from "@/lib/format";
 import { requireAuth } from "@/server/auth/session";
@@ -66,6 +67,9 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
       />
       <Card>
         <QuickAdd goals={goals} />
+        <div className="mt-3">
+          <SmartAdd today={today} />
+        </div>
       </Card>
       <Card className="@container">
         <div className="mb-3 flex flex-wrap gap-1.5 text-sm" role="group" aria-label="Views">

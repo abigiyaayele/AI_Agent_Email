@@ -24,6 +24,8 @@ const EnvSchema = z.object({
   AI_MODEL: z.string().optional(),
   /** Model for the chat assistant; defaults to AI_MODEL, then claude-opus-5-5. */
   AI_CHAT_MODEL: z.string().optional(),
+  /** AI chat replies per person per day; after that the built-in assistant answers. */
+  AI_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(0).default(50),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

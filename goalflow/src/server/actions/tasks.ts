@@ -9,6 +9,7 @@ import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/c
 import { QuickTaskSchema, TaskSchema } from "@/lib/validation/task";
 import { requireAuth } from "@/server/auth/session";
 import {
+  quickAddTasks,
   addChecklistItem,
   addDependency,
   carryOverTasks,
@@ -85,6 +86,20 @@ export async function quickAddAction(_prev: unknown, fd: FormData): Promise<Acti
   }
   revalidateTasks();
   return { ok: true, message: "Added." };
+}
+
+/** Adds the tasks the person reviewed in the plain-language box. Parsing happens in the browser; this re-validates. */
+export async function addParsedTasksAction(tasks: unknown): Promise<ActionResult> {
+  const { user, prefs } = await requireAuth();
+  const parsed = z.array(QuickTaskSchema).min(1).max(20).safeParse(tasks);
+  if (!parsed.success) return { ok: false, error: "Some of these tasks are not valid. Edit the text and try again." };
+  try {
+    await quickAddTasks(user.id, prefs, parsed.data);
+  } catch (err) {
+    return handle(err, prefs.timezone);
+  }
+  revalidateTasks();
+  return { ok: true, message: `Added ${parsed.data.length} task${parsed.data.length === 1 ? "" : "s"}.` };
 }
 
 export async function setTaskStatusAction(taskId: string, status: string): Promise<ActionResult> {

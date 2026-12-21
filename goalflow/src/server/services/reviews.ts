@@ -194,7 +194,8 @@ export async function generateSummary(userId: string, prefs: Prefs, type: Period
         timeByGoal: Object.entries(m.minutesByGoal).map(([id, min]) => ({ goal: r.goalTitles.get(id) ?? "Goal", time: fmtMin(min) })),
         goals: m.goals.map((g) => ({ title: g.title, progressPct: g.pct, expectedPct: g.expectedPct })),
         previousPeriod: { completionRatePct: r.prevMetrics.completionRate, focus: fmtMin(r.prevMetrics.focusMinutes) },
-        notes: r.notes.slice(0, 10).map((n) => ({ title: n.title, excerpt: n.body.slice(0, 400) })),
+        // Journal and note text goes to the AI only if the person allowed it in Settings.
+        notes: prefs.aiShareJournal ? r.notes.slice(0, 10).map((n) => ({ title: n.title, excerpt: n.body.slice(0, 400) })) : [],
       };
       const out = await provider.generate({
         system:

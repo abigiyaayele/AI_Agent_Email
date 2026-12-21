@@ -4,6 +4,7 @@ import { DayTimeline, type TimelineItem } from "@/components/planner/timeline";
 import { Rebalance } from "@/components/planner/rebalance";
 import { QuickAdd, TaskListView } from "@/components/tasks/task-list";
 import { CarryAllButton } from "@/components/planner/carry-all";
+import { SmartAdd } from "@/components/tasks/smart-add";
 import { addDays, dayBounds, nowIn, todayIn } from "@/lib/domain/periods";
 import { commitmentsOn, dailyCapacityMinutes, overlappingPairs, plannedMinutes } from "@/lib/domain/scheduling";
 import { formatMinutes } from "@/lib/domain/timer";
@@ -121,6 +122,9 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
       <Card>
         <QuickAdd date={date} goals={goals} />
+        <div className="mt-3">
+          <SmartAdd today={today} />
+        </div>
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-5">

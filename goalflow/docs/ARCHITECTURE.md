@@ -81,6 +81,17 @@ works as the database: paste its connection string) with **built-in session auth
   `AI_CHAT_MODEL` → `AI_MODEL` → `claude-opus-5-5`) receives only that MCP client. Without an
   API key a rule-based assistant answers through the same MCP tools. Accepting a task proposal
   inserts every task in one transaction and fails as a whole on a schedule overlap.
+- **Planner and coach** (`src/server/mcp/planning-tools.ts`): `propose_day_plan`,
+  `propose_reschedule` and `propose_habit_checkin` save `day_plan`, `reschedule` and
+  `habit_checkin` suggestions. Called without details they draft GoalFlow's own plan (free slots
+  in working hours by priority; overloaded days via the rebalance logic). Every move is checked
+  for deadlines, overlaps and capacity, and records the task's start and deadline at proposal
+  time: accepting refuses a move if the task changed since, and applies all moves or none. MCP
+  prompts `plan_my_day`, `weekly_review` and `rebalance` match the chat's quick buttons.
+- **AI privacy and limits**: journal and note text reaches the AI (review summaries,
+  `get_period_review`) only when the person turns on `ai_share_journal` in Settings. AI chat
+  replies are capped per person per day (`AI_DAILY_MESSAGE_LIMIT`, default 50); after that the
+  built-in assistant answers.
 - **Password reset**: single-use links that expire after one hour. Only a SHA-256 hash of the
   token is stored; a new request replaces older links; a successful reset signs out every
   session. Unknown emails get the same answer as known ones. Needs `EMAIL_PROVIDER`.

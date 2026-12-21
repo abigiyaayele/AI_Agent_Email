@@ -9,7 +9,10 @@ import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { audit } from "./audit";
 import { applyPlan } from "./goals";
-import { insertQuickTask } from "./tasks";
+import { todayIn } from "@/lib/domain/periods";
+import { getPreferences } from "./account";
+import { setCheckin } from "./habits";
+import { insertQuickTask, moveTaskInTx } from "./tasks";
 
 /**
  * Saved proposals from the planner or the AI. Creating one never touches real data.
@@ -66,12 +69,56 @@ export const TasksPayloadSchema = z.object({
 });
 export type TasksPayload = z.infer<typeof TasksPayloadSchema>;
 
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+/** A day plan or a reschedule: moves of existing open tasks to new days and times. */
+export const ScheduleMoveSchema = z.object({
+  taskId: z.string().uuid(),
+  title: z.string().max(300),
+  /** Local "YYYY-MM-DD HH:mm" before the move, for display. */
+  fromLabel: z.string().max(40).nullable(),
+  toDate: isoDate,
+  toTime: hhmm.nullable(),
+  /** The task's scheduled start and deadline (ISO) when proposed; accepting checks they haven't changed. */
+  expected: z.object({ start: z.string().nullable(), due: z.string().nullable() }),
+  reason: z.string().max(300).default(""),
+});
+export type ScheduleMove = z.infer<typeof ScheduleMoveSchema>;
+export const SchedulePayloadSchema = z.object({
+  date: isoDate.nullable().default(null),
+  moves: z.array(ScheduleMoveSchema).min(1).max(50),
+  /** Up to three task titles to focus on first. */
+  priorities: z.array(z.string().max(300)).max(3).default([]),
+  notes: z.array(z.string().max(500)).max(10).default([]),
+  warnings: z.array(z.string()).default([]),
+});
+export type SchedulePayload = z.infer<typeof SchedulePayloadSchema>;
+
+export const HabitCheckinPayloadSchema = z.object({
+  habitId: z.string().uuid(),
+  habitTitle: z.string().max(300),
+  date: isoDate,
+  done: z.boolean(),
+});
+export type HabitCheckinPayload = z.infer<typeof HabitCheckinPayloadSchema>;
+
+type Source = "rules" | "ai";
 type NewSuggestion =
-  | { kind: "goal_plan"; title: string; payload: GoalPlanPayload; source: "rules" | "ai" }
-  | { kind: "tasks"; title: string; payload: TasksPayload; source: "rules" | "ai" };
+  | { kind: "goal_plan"; title: string; payload: GoalPlanPayload; source: Source }
+  | { kind: "tasks"; title: string; payload: TasksPayload; source: Source }
+  | { kind: "day_plan" | "reschedule"; title: string; payload: SchedulePayload; source: Source }
+  | { kind: "habit_checkin"; title: string; payload: HabitCheckinPayload; source: Source };
+
+const PAYLOAD_SCHEMA = {
+  goal_plan: GoalPlanPayloadSchema,
+  tasks: TasksPayloadSchema,
+  day_plan: SchedulePayloadSchema,
+  reschedule: SchedulePayloadSchema,
+  habit_checkin: HabitCheckinPayloadSchema,
+} as const;
 
 export async function createSuggestion(userId: string, input: NewSuggestion, ex: Executor = db()) {
-  const payload = input.kind === "goal_plan" ? GoalPlanPayloadSchema.parse(input.payload) : TasksPayloadSchema.parse(input.payload);
+  const payload = PAYLOAD_SCHEMA[input.kind].parse(input.payload) as Record<string, unknown>;
   const [row] = await ex
     .insert(s.aiSuggestions)
     .values({ userId, kind: input.kind, title: input.title.slice(0, 200), payload, source: input.source })
@@ -121,6 +168,21 @@ export function tasksPayload(row: Pick<s.AiSuggestion, "kind" | "payload">): Tas
   return parsed.data;
 }
 
+/** Reads a day plan or reschedule payload. */
+export function schedulePayload(row: Pick<s.AiSuggestion, "kind" | "payload">): SchedulePayload {
+  if (row.kind !== "day_plan" && row.kind !== "reschedule") throw new SuggestionError("This suggestion is not a schedule change.");
+  const parsed = SchedulePayloadSchema.safeParse(row.payload);
+  if (!parsed.success) throw new SuggestionError("This suggestion's data is no longer valid.");
+  return parsed.data;
+}
+
+export function habitCheckinPayload(row: Pick<s.AiSuggestion, "kind" | "payload">): HabitCheckinPayload {
+  if (row.kind !== "habit_checkin") throw new SuggestionError("This suggestion is not a habit check-in.");
+  const parsed = HabitCheckinPayloadSchema.safeParse(row.payload);
+  if (!parsed.success) throw new SuggestionError("This suggestion's data is no longer valid.");
+  return parsed.data;
+}
+
 async function claimPending(tx: Executor, userId: string, id: string) {
   const [row] = await tx
     .select()
@@ -134,7 +196,9 @@ async function claimPending(tx: Executor, userId: string, id: string) {
 
 export type AcceptResult =
   | { kind: "goal_plan"; rootId: string; goals: number; tasks: number }
-  | { kind: "tasks"; taskIds: string[]; tasks: number };
+  | { kind: "tasks"; taskIds: string[]; tasks: number }
+  | { kind: "day_plan" | "reschedule"; taskIds: string[]; moved: number; date: string | null }
+  | { kind: "habit_checkin"; habitId: string; date: string; done: boolean };
 
 /**
  * Applies a pending suggestion on the person's approval. `edited` replaces the stored goal plan
@@ -145,8 +209,20 @@ export async function acceptSuggestion(userId: string, id: string, tz: string, e
   return db().transaction(async (tx) => {
     const row = await claimPending(tx, userId, id);
     let result: AcceptResult;
-    if (row.kind === "tasks") {
-      if (edited) throw new SuggestionError("This suggestion is not a goal plan.");
+    if (edited && row.kind !== "goal_plan") throw new SuggestionError("This suggestion is not a goal plan.");
+    if (row.kind === "day_plan" || row.kind === "reschedule") {
+      const payload = schedulePayload(row);
+      const prefs = await getPreferences(userId);
+      const taskIds: string[] = [];
+      // Moves apply in order, so each overlap check sees the earlier moves in this plan.
+      for (const m of payload.moves) taskIds.push((await moveTaskInTx(tx, userId, prefs, m)).id);
+      result = { kind: row.kind, taskIds, moved: taskIds.length, date: payload.date };
+    } else if (row.kind === "habit_checkin") {
+      const p = habitCheckinPayload(row);
+      const prefs = await getPreferences(userId);
+      await setCheckin(userId, p.habitId, p.date, p.done, todayIn(prefs.timezone), tx);
+      result = { kind: "habit_checkin", habitId: p.habitId, date: p.date, done: p.done };
+    } else if (row.kind === "tasks") {
       const { tasks } = tasksPayload(row);
       const taskIds: string[] = [];
       // Each insert checks overlaps against what is already saved, including earlier tasks in this batch.

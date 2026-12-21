@@ -1,6 +1,8 @@
 import "server-only";
 import type { MCPCallToolResultLike } from "@anthropic-ai/sdk/helpers/beta/mcp";
+import { env } from "@/lib/env";
 import { todayIn } from "@/lib/domain/periods";
+import { rateLimit } from "@/server/auth/rate-limit";
 import { chatEngine, rulesChatEngine, type ChatEngine, type McpLike } from "@/server/ai/chat";
 import { connectMcp } from "@/server/mcp/client";
 import type * as s from "@/server/db/schema";
@@ -21,6 +23,11 @@ export async function sendChatMessage(user: { id: string; name: string }, prefs:
   await appendMessage(user.id, id, { role: "user", content: text });
 
   let engine: ChatEngine = chatEngine();
+  let capNote = "";
+  if (engine.kind === "ai" && !(await rateLimit(`ai:day:${user.id}`, env().AI_DAILY_MESSAGE_LIMIT, 24 * 3600))) {
+    engine = rulesChatEngine();
+    capNote = "You've reached today's limit for AI replies, so GoalFlow's built-in assistant is answering until tomorrow.\n\n";
+  }
   const issued = await issueMcpToken(user.id, engine.kind === "ai" ? "goalflow-chat" : "goalflow-chat-rules", ["goalflow.read", "goalflow.propose"]);
   const client = await connectMcp(issued.token);
   const toolCalls: string[] = [];
@@ -31,7 +38,7 @@ export async function sendChatMessage(user: { id: string; name: string }, prefs:
       toolCalls.push(params.name);
       const res = (await client.callTool(params)) as MCPCallToolResultLike;
       const sid = (res.structuredContent as { suggestionId?: unknown } | undefined)?.suggestionId;
-      if (params.name === "propose_tasks" && !res.isError && typeof sid === "string") suggestionIds.push(sid);
+      if (params.name.startsWith("propose_") && !res.isError && typeof sid === "string") suggestionIds.push(sid);
       return res;
     },
   };
@@ -40,6 +47,7 @@ export async function sendChatMessage(user: { id: string; name: string }, prefs:
   try {
     try {
       out = await engine.run(input);
+      if (capNote) out = { ...out, text: capNote + out.text };
     } catch (err) {
       if (engine.kind !== "ai") throw err;
       console.error("[chat] AI engine failed, using built-in assistant", err);

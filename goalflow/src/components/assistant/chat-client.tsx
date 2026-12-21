@@ -7,7 +7,16 @@ import { ConfirmButton } from "@/components/ui/dialog";
 import { deleteConversationAction, sendChatAction } from "@/server/actions/assistant";
 
 /** Message box for the chat. Enter sends, Shift+Enter adds a line. */
-export function ChatComposer({ conversationId, examples = [] }: { conversationId: string | null; examples?: string[] }) {
+export function ChatComposer({
+  conversationId,
+  examples = [],
+  actions = [],
+}: {
+  conversationId: string | null;
+  examples?: string[];
+  /** One-click requests such as "Plan my day"; they send right away. */
+  actions?: { label: string; text: string }[];
+}) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [pendingText, setPendingText] = useState<string | null>(null);
@@ -62,6 +71,15 @@ export function ChatComposer({ conversationId, examples = [] }: { conversationId
             <p className="whitespace-pre-wrap">{pendingText}</p>
             <p className="mt-1 text-xs opacity-80">Thinking…</p>
           </div>
+        </div>
+      ) : null}
+      {actions.length ? (
+        <div className="flex flex-wrap gap-2" aria-label="Quick requests">
+          {actions.map((a) => (
+            <Button key={a.label} size="sm" disabled={pending} title={a.text} onClick={() => send(a.text)}>
+              {a.label}
+            </Button>
+          ))}
         </div>
       ) : null}
       <form
