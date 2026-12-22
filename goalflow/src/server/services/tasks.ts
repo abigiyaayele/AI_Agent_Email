@@ -5,7 +5,7 @@ import { dayBounds, formatInstant, instantToLocal, localToInstant } from "@/lib/
 import { occurrencesBetween } from "@/lib/domain/recurrence";
 import { commitmentsOn, findConflicts, type Interval } from "@/lib/domain/scheduling";
 import { carryOverPatch, parseLocalDateTime, statusPatch, TransitionError } from "@/lib/domain/tasks";
-import type { QuickTaskSchema, TaskInput } from "@/lib/validation/task";
+import type { BulkTaskInput, QuickTaskSchema, TaskInput } from "@/lib/validation/task";
 import type { z } from "zod";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
@@ -142,6 +142,7 @@ export async function createTask(userId: string, prefs: Prefs, input: TaskInput)
         ...status,
       })
       .returning();
+    await setTaskTags(tx, userId, t!.id, input.tags);
     await syncTaskReminders(tx, userId, t!, prefs, { startOffset: input.startReminder, deadlineOffset: input.deadlineReminder });
     await audit(tx, userId, "task", t!.id, "task.created", { title: t!.title, scheduledStart: t!.scheduledStart, allowOverlap: input.allowOverlap });
     return t!;
@@ -231,6 +232,7 @@ export async function updateTask(userId: string, prefs: Prefs, id: string, input
       })
       .where(eq(s.tasks.id, id))
       .returning();
+    const tagChange = await setTaskTags(tx, userId, id, input.tags);
     if (existing.recurringRuleId && !ruleId) {
       await tx.delete(s.recurringRules).where(eq(s.recurringRules.id, existing.recurringRuleId));
     }
@@ -241,6 +243,7 @@ export async function updateTask(userId: string, prefs: Prefs, id: string, input
       const b = t![k] instanceof Date ? (t![k] as Date).toISOString() : t![k];
       if (a !== b) changed[k] = { from: a, to: b };
     }
+    if (tagChange) changed.tags = tagChange;
     if (Object.keys(changed).length) await audit(tx, userId, "task", id, "task.updated", changed);
     return t!;
   });
@@ -370,6 +373,189 @@ export async function deleteTask(userId: string, id: string) {
   });
 }
 
+// ---- tags
+
+/** Creates any missing tags in the person's vocabulary (shared with notes) and returns name → id. */
+async function ensureTags(ex: Executor, userId: string, names: string[]) {
+  if (!names.length) return new Map<string, string>();
+  await ex
+    .insert(s.tags)
+    .values(names.map((name) => ({ userId, name })))
+    .onConflictDoNothing();
+  const rows = await ex.select({ id: s.tags.id, name: s.tags.name }).from(s.tags).where(and(eq(s.tags.userId, userId), inArray(s.tags.name, names)));
+  return new Map(rows.map((r) => [r.name, r.id]));
+}
+
+async function currentTags(ex: Executor, taskId: string) {
+  const rows = await ex
+    .select({ name: s.tags.name })
+    .from(s.taskTags)
+    .innerJoin(s.tags, eq(s.tags.id, s.taskTags.tagId))
+    .where(eq(s.taskTags.taskId, taskId));
+  return rows.map((r) => r.name).sort();
+}
+
+/** Replaces a task's tags. Returns the change for the history, or null if nothing changed. */
+export async function setTaskTags(ex: Executor, userId: string, taskId: string, names: string[]) {
+  const before = await currentTags(ex, taskId);
+  const after = [...new Set(names)].sort();
+  if (before.join("\u0000") === after.join("\u0000")) return null;
+  await ex.delete(s.taskTags).where(eq(s.taskTags.taskId, taskId));
+  const ids = await ensureTags(ex, userId, after);
+  if (ids.size) await ex.insert(s.taskTags).values([...ids.values()].map((tagId) => ({ taskId, tagId })));
+  return { from: before, to: after };
+}
+
+/** Tags for many tasks at once, sorted by name. */
+export async function tagsForTasks(taskIds: string[], ex: Executor = db()) {
+  const out = new Map<string, string[]>();
+  if (!taskIds.length) return out;
+  const rows = await ex
+    .select({ taskId: s.taskTags.taskId, name: s.tags.name })
+    .from(s.taskTags)
+    .innerJoin(s.tags, eq(s.tags.id, s.taskTags.tagId))
+    .where(inArray(s.taskTags.taskId, taskIds))
+    .orderBy(asc(s.tags.name));
+  for (const r of rows) out.set(r.taskId, [...(out.get(r.taskId) ?? []), r.name]);
+  return out;
+}
+
+/** Tags used on at least one task, most used first. */
+export async function listTaskTags(userId: string) {
+  return db()
+    .select({ name: s.tags.name, count: sql<number>`count(${s.taskTags.taskId})::int` })
+    .from(s.tags)
+    .innerJoin(s.taskTags, eq(s.taskTags.tagId, s.tags.id))
+    .where(eq(s.tags.userId, userId))
+    .groupBy(s.tags.name)
+    .orderBy(desc(sql`count(${s.taskTags.taskId})`), asc(s.tags.name));
+}
+
+// ---- bulk edit and duplicate
+
+export type BulkResult = { updated: number; skipped: { title: string; reason: string }[] };
+
+/**
+ * Applies one change to many tasks in a single transaction. A task the change cannot apply to
+ * (for example "done" while it is still blocked by an open task) is skipped and reported,
+ * and the others still change.
+ */
+export async function bulkUpdateTasks(userId: string, prefs: Prefs, input: BulkTaskInput): Promise<BulkResult> {
+  return db().transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(s.tasks)
+      .where(and(eq(s.tasks.userId, userId), inArray(s.tasks.id, input.ids)))
+      .orderBy(asc(s.tasks.createdAt))
+      .for("update");
+    if (input.goalId) await assertLinks(tx, userId, { goalId: input.goalId, milestoneId: null, parentTaskId: null });
+    const selected = new Set(rows.map((r) => r.id));
+    const blockers =
+      input.status === "done" && rows.length
+        ? await tx
+            .select({ taskId: s.taskDependencies.taskId, depId: s.tasks.id, title: s.tasks.title })
+            .from(s.taskDependencies)
+            .innerJoin(s.tasks, eq(s.tasks.id, s.taskDependencies.dependsOnTaskId))
+            .where(and(inArray(s.taskDependencies.taskId, [...selected]), ne(s.tasks.status, "done")))
+        : [];
+    const out: BulkResult = { updated: 0, skipped: [] };
+    for (const t of rows) {
+      const patch: Partial<s.Task> = {};
+      const changed: Record<string, unknown> = {};
+      if (input.status && input.status !== t.status) {
+        // A blocker that is also selected is being marked done in this same change.
+        const open = blockers.filter((b) => b.taskId === t.id && !selected.has(b.depId));
+        if (open.length) {
+          out.skipped.push({ title: t.title, reason: `blocked by ${open.map((o) => `“${o.title}”`).join(", ")}` });
+          continue;
+        }
+        try {
+          Object.assign(patch, statusPatch(t.status, input.status));
+        } catch (err) {
+          if (err instanceof TransitionError) {
+            out.skipped.push({ title: t.title, reason: err.message });
+            continue;
+          }
+          throw err;
+        }
+        changed.status = { from: t.status, to: input.status };
+      }
+      if (input.priority && input.priority !== t.priority) {
+        patch.priority = input.priority;
+        changed.priority = { from: t.priority, to: input.priority };
+      }
+      if (input.goalId !== undefined && input.goalId !== t.goalId) {
+        patch.goalId = input.goalId;
+        patch.milestoneId = null;
+        changed.goalId = { from: t.goalId, to: input.goalId };
+      }
+      if (Object.keys(patch).length) {
+        const [u] = await tx.update(s.tasks).set(patch).where(eq(s.tasks.id, t.id)).returning();
+        if (patch.status) await syncTaskReminders(tx, userId, u!, prefs, undefined);
+      }
+      if (input.addTags?.length || input.removeTags?.length) {
+        const before = await currentTags(tx, t.id);
+        const remove = new Set(input.removeTags ?? []);
+        const tagChange = await setTaskTags(tx, userId, t.id, [...before.filter((n) => !remove.has(n)), ...(input.addTags ?? [])]);
+        if (tagChange) changed.tags = tagChange;
+      }
+      if (Object.keys(changed).length) {
+        await audit(tx, userId, "task", t.id, "task.updated", { ...changed, bulk: true });
+        out.updated++;
+      }
+    }
+    return out;
+  });
+}
+
+export async function bulkDeleteTasks(userId: string, ids: string[]) {
+  return db().transaction(async (tx) => {
+    const rows = await tx.delete(s.tasks).where(and(eq(s.tasks.userId, userId), inArray(s.tasks.id, ids))).returning();
+    const rules = rows.map((r) => r.recurringRuleId).filter((r): r is string => Boolean(r));
+    if (rules.length) await tx.delete(s.recurringRules).where(inArray(s.recurringRules.id, rules));
+    return rows.length;
+  });
+}
+
+/**
+ * Copies a task as a new to-do: title, description, notes, priority, goal, milestone, parent,
+ * estimate, deadline, tags and checklist (unticked). The start time, repeat rule, logged time and
+ * history are not copied, so the copy never double-books the original.
+ */
+export async function duplicateTask(userId: string, prefs: Prefs, id: string) {
+  return db().transaction(async (tx) => {
+    const [t] = await tx.select().from(s.tasks).where(and(eq(s.tasks.id, id), eq(s.tasks.userId, userId)));
+    if (!t) throw new TaskError("Task not found.");
+    const suffix = " (copy)";
+    const [copy] = await tx
+      .insert(s.tasks)
+      .values({
+        userId,
+        title: t.title.slice(0, 300 - suffix.length) + suffix,
+        description: t.description,
+        notes: t.notes,
+        priority: t.priority,
+        goalId: t.goalId,
+        milestoneId: t.milestoneId,
+        parentTaskId: t.parentTaskId,
+        estimatedMinutes: t.estimatedMinutes,
+        dueAt: t.dueAt,
+        allowOverlap: t.allowOverlap,
+      })
+      .returning();
+    await setTaskTags(tx, userId, copy!.id, await currentTags(tx, t.id));
+    const items = await tx.select().from(s.taskChecklistItems).where(eq(s.taskChecklistItems.taskId, t.id)).orderBy(asc(s.taskChecklistItems.sortOrder), asc(s.taskChecklistItems.createdAt));
+    if (items.length) await tx.insert(s.taskChecklistItems).values(items.map((c, i) => ({ userId, taskId: copy!.id, title: c.title, sortOrder: i })));
+    const dueRem = await tx
+      .select({ offset: s.reminders.offsetMinutes })
+      .from(s.reminders)
+      .where(and(eq(s.reminders.taskId, t.id), eq(s.reminders.kind, "deadline")));
+    await syncTaskReminders(tx, userId, copy!, prefs, { startOffset: null, deadlineOffset: dueRem[0]?.offset ?? null });
+    await audit(tx, userId, "task", copy!.id, "task.created", { title: copy!.title, duplicateOf: t.id });
+    return copy!;
+  });
+}
+
 // ---- recurring tasks
 
 /**
@@ -423,6 +609,7 @@ export type TaskFilters = {
   status?: TaskStatus[];
   priority?: Priority;
   goalId?: string;
+  tag?: string;
   view?: "all" | "today" | "overdue" | "unscheduled" | "upcoming" | "completed";
   sort?: "priority" | "due" | "start" | "created";
 };
@@ -433,6 +620,10 @@ export async function listTasks(userId: string, tz: string, f: TaskFilters = {},
   if (f.status?.length) conds.push(inArray(s.tasks.status, f.status));
   if (f.priority) conds.push(eq(s.tasks.priority, f.priority));
   if (f.goalId) conds.push(eq(s.tasks.goalId, f.goalId));
+  if (f.tag)
+    conds.push(
+      sql`exists (select 1 from ${s.taskTags} tt join ${s.tags} tg on tg.id = tt.tag_id where tt.task_id = ${s.tasks.id} and tg.name = ${f.tag})`,
+    );
   const today = dayBounds(instantToLocal(now, tz).date, tz);
   switch (f.view) {
     case "today":
@@ -469,13 +660,15 @@ export async function listTasks(userId: string, tz: string, f: TaskFilters = {},
                 sql`case ${s.tasks.priority} when 'critical' then 0 when 'high' then 1 when 'medium' then 2 else 3 end`,
                 sql`coalesce(${s.tasks.scheduledStart}, ${s.tasks.dueAt}) asc nulls last`,
               ];
-  return db()
+  const rows = await db()
     .select({ task: s.tasks, goalTitle: s.goals.title, goalCategory: s.goals.category })
     .from(s.tasks)
     .leftJoin(s.goals, eq(s.goals.id, s.tasks.goalId))
     .where(and(...conds))
     .orderBy(...order)
     .limit(500);
+  const tagMap = await tagsForTasks(rows.map((r) => r.task.id));
+  return rows.map((r) => ({ ...r, tags: tagMap.get(r.task.id) ?? [] }));
 }
 
 /** Tasks anchored (scheduled, or due if unscheduled) in a time range. */
@@ -524,7 +717,8 @@ export async function getTask(userId: string, id: string) {
   const parent = row.task.parentTaskId
     ? (await db().select({ id: s.tasks.id, title: s.tasks.title }).from(s.tasks).where(eq(s.tasks.id, row.task.parentTaskId)))[0] ?? null
     : null;
-  return { ...row, checklist, subtasks, deps, history, reminders, sessions, parent };
+  const tags = (await tagsForTasks([id])).get(id) ?? [];
+  return { ...row, checklist, subtasks, deps, history, reminders, sessions, parent, tags };
 }
 
 // ---- checklist, subtasks and dependencies

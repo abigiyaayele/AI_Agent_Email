@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PRIORITIES, RECURRENCE_FREQS, TASK_STATUSES } from "@/lib/constants";
-import { checkbox, isoDate, optionalInt, optionalUuid, trimmed } from "./common";
+import { checkbox, isoDate, optionalInt, optionalUuid, trimmed, uuid } from "./common";
+import { parseTags } from "./note";
 
 const localDateTime = z
   .string()
@@ -36,6 +37,7 @@ export const TaskSchema = z
     recurrenceInterval: optionalInt.transform((v) => v ?? 1).refine((v) => v >= 1 && v <= 52, "Interval 1–52"),
     recurrenceDays: z.array(z.coerce.number().int().min(1).max(7)).default([]),
     recurrenceUntil: isoDate.optional().or(z.literal("")).transform((v) => v || null),
+    tags: z.string().max(1000).default("").transform(parseTags),
   })
   .refine((t) => t.recurrenceFreq === "none" || t.scheduledStart, {
     path: ["scheduledStart"],
@@ -61,3 +63,37 @@ export const QuickTaskSchema = z.object({
   goalId: optionalUuid,
   priority: z.enum(PRIORITIES).default("medium"),
 });
+
+const tagList = z.array(z.string().max(1000)).max(20).transform((v) => parseTags(v.join(",")));
+
+/** One change applied to many selected tasks. Each key is optional; at least one must be set. */
+export const BulkTaskSchema = z
+  .object({
+    ids: z.array(uuid).min(1, "Select at least one task").max(200),
+    status: z.enum(TASK_STATUSES).optional(),
+    priority: z.enum(PRIORITIES).optional(),
+    /** A goal id, or null to unlink. */
+    goalId: uuid.nullable().optional(),
+    addTags: tagList.optional(),
+    removeTags: tagList.optional(),
+  })
+  .refine((b) => b.status || b.priority || b.goalId !== undefined || b.addTags?.length || b.removeTags?.length, { message: "Pick a change to apply" });
+export type BulkTaskInput = z.infer<typeof BulkTaskSchema>;
+
+export const TemplateSchema = z.object({
+  name: trimmed(80).min(1, "Name the template"),
+  title: trimmed(300).min(1, "Give the task a title"),
+  description: trimmed(10000).default(""),
+  priority: z.enum(PRIORITIES).default("medium"),
+  estimatedMinutes: optionalInt.refine((v) => v === null || (v >= 1 && v <= 100000), "Estimate must be positive"),
+  goalId: optionalUuid,
+  tags: z.string().max(1000).default("").transform(parseTags),
+  /** One checklist item per line. */
+  checklist: z
+    .string()
+    .max(15000)
+    .default("")
+    .transform((v) => v.split("\n").map((l) => l.trim().slice(0, 300)).filter(Boolean))
+    .pipe(z.array(z.string()).max(50, "Up to 50 checklist items")),
+});
+export type TemplateInput = z.infer<typeof TemplateSchema>;

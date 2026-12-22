@@ -27,7 +27,21 @@ export type TaskItem = {
   actualMinutes: number;
   carryOverCount: number;
   recurring: boolean;
+  tags: string[];
 };
+
+export function TagChips({ tags }: { tags: string[] }) {
+  if (!tags.length) return null;
+  return (
+    <>
+      {tags.map((tag) => (
+        <Link key={tag} href={`/tasks?tag=${encodeURIComponent(tag)}`} className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted hover:text-fg hover:underline" title={`Show tasks tagged ${tag}`}>
+          #{tag}
+        </Link>
+      ))}
+    </>
+  );
+}
 
 const PRIORITY_TONE: Record<Priority, "danger" | "warn" | "neutral" | "info"> = { critical: "danger", high: "warn", medium: "neutral", low: "info" };
 
@@ -35,12 +49,26 @@ export function PriorityBadge({ p }: { p: Priority }) {
   return <Badge tone={PRIORITY_TONE[p]}>{p}</Badge>;
 }
 
-export function TaskRow({ t, tomorrow, showTimer = true }: { t: TaskItem; tomorrow?: string; showTimer?: boolean }) {
+export function TaskRow({
+  t,
+  tomorrow,
+  showTimer = true,
+  selection,
+}: {
+  t: TaskItem;
+  tomorrow?: string;
+  showTimer?: boolean;
+  /** In select mode the row shows a selection box instead of the done box and quick actions. */
+  selection?: { checked: boolean; onChange: (checked: boolean) => void };
+}) {
   const [pending, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
   const done = t.status === "done";
   return (
-    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 py-2", pending && "opacity-60")}>
+    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 py-2", pending && "opacity-60", selection?.checked && "-mx-2 rounded-lg bg-accent-soft/60 px-2")}>
+      {selection ? (
+        <input type="checkbox" className="h-4 w-4" checked={selection.checked} aria-label={`Select ${t.title}`} onChange={(e) => selection.onChange(e.target.checked)} />
+      ) : (
       <input
         type="checkbox"
         className="h-4 w-4"
@@ -54,6 +82,7 @@ export function TaskRow({ t, tomorrow, showTimer = true }: { t: TaskItem; tomorr
           })
         }
       />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <Link href={`/tasks/${t.id}`} className={cn("text-sm font-medium hover:underline", done && "text-muted line-through")}>
@@ -68,6 +97,7 @@ export function TaskRow({ t, tomorrow, showTimer = true }: { t: TaskItem; tomorr
           ) : null}
           {t.recurring ? <Repeat size={12} className="text-muted" aria-label="Repeats" /> : null}
           {t.carryOverCount ? <Badge title="Times carried over">↻{t.carryOverCount}</Badge> : null}
+          <TagChips tags={t.tags} />
         </div>
         <p className="mt-0.5 text-xs text-muted">
           {t.when ?? "Unscheduled"}
@@ -76,7 +106,7 @@ export function TaskRow({ t, tomorrow, showTimer = true }: { t: TaskItem; tomorr
         </p>
         {err ? <p className="text-xs text-danger">{err}</p> : null}
       </div>
-      {!done ? (
+      {!done && !selection ? (
         <div className="flex items-center gap-1">
           {showTimer ? <StartTimerButton taskId={t.id} /> : null}
           {tomorrow ? (
@@ -164,6 +194,7 @@ export function TaskBoard({ items }: { items: TaskItem[] }) {
                       <PriorityBadge p={t.priority} />
                       {t.overdue ? <Badge tone="danger">overdue</Badge> : null}
                       <span>{t.when ?? "unscheduled"}</span>
+                      <TagChips tags={t.tags} />
                     </div>
                     {/* Keyboard / touch alternative to drag and drop */}
                     <Select
