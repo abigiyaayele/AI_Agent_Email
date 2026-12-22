@@ -21,7 +21,15 @@ import {
   CHANNELS,
   DIRECTIONS,
   GOAL_CATEGORIES,
+  GOAL_COLORS,
+  GOAL_ICONS,
+  GOAL_KINDS,
   GOAL_LEVELS,
+  GOAL_VISIBILITIES,
+  INVITE_KINDS,
+  INVITE_STATUSES,
+  PARTICIPANT_ROLES,
+  PARTICIPANT_STATUSES,
   GOAL_STATUSES,
   HABIT_FREQUENCIES,
   METRIC_TYPES,
@@ -225,6 +233,18 @@ export const goals = pgTable(
     weight: doublePrecision("weight").notNull().default(1),
     sortOrder: integer("sort_order").notNull().default(0),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** personal (one person), shared (friends or family) or couple. `user_id` is always the owner. */
+    kind: text("kind", { enum: GOAL_KINDS }).notNull().default("personal"),
+    icon: text("icon", { enum: GOAL_ICONS }).notNull().default("target"),
+    color: text("color", { enum: GOAL_COLORS }).notNull().default("teal"),
+    /** Why the goal matters, in the person's own words. */
+    purpose: text("purpose").notNull().default(""),
+    /** How everyone will know the goal is done. */
+    successCriteria: text("success_criteria").notNull().default(""),
+    /** Shared goals: what members see of each other's tasks. */
+    visibility: text("visibility", { enum: GOAL_VISIBILITIES }).notNull().default("everyone"),
+    /** Optimistic lock for settings edits by several people. */
+    version: integer("version").notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -275,6 +295,72 @@ export const progressSnapshots = pgTable(
     note: text("note"),
   },
   (t) => [index("snapshots_goal_idx").on(t.goalId, t.capturedAt)],
+);
+
+// ---------------------------------------------------------------- shared goals
+
+/** People taking part in a shared goal. Rows are kept after someone leaves so their work stays attributed. */
+export const goalParticipants = pgTable(
+  "goal_participants",
+  {
+    id: id(),
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role", { enum: PARTICIPANT_ROLES }).notNull().default("member"),
+    status: text("status", { enum: PARTICIPANT_STATUSES }).notNull().default("active"),
+    invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    leftAt: timestamp("left_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("goal_participants_goal_user_idx").on(t.goalId, t.userId),
+    index("goal_participants_user_idx").on(t.userId, t.status),
+    uniqueIndex("goal_participants_one_owner_idx")
+      .on(t.goalId)
+      .where(sql`${t.role} = 'owner' and ${t.status} = 'active'`),
+  ],
+);
+
+/**
+ * Invitations to a shared goal. A direct invite names one person (an account or an email) and works
+ * once; a link invite works for anyone signed in, up to `max_uses`. Only a SHA-256 hash of the token
+ * is stored.
+ */
+export const goalInvitations = pgTable(
+  "goal_invitations",
+  {
+    id: id(),
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    invitedBy: uuid("invited_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: INVITE_KINDS }).notNull(),
+    inviteeUserId: uuid("invitee_user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** Lower-cased email for direct invites. */
+    inviteeEmail: text("invitee_email"),
+    role: text("role", { enum: PARTICIPANT_ROLES }).notNull().default("member"),
+    tokenHash: text("token_hash").notNull(),
+    status: text("status", { enum: INVITE_STATUSES }).notNull().default("pending"),
+    maxUses: integer("max_uses").notNull().default(1),
+    uses: integer("uses").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("goal_invitations_token_idx").on(t.tokenHash),
+    index("goal_invitations_goal_idx").on(t.goalId, t.status),
+    index("goal_invitations_user_idx").on(t.inviteeUserId, t.status),
+    index("goal_invitations_email_idx").on(t.inviteeEmail, t.status),
+  ],
 );
 
 // ---------------------------------------------------------------- tasks
@@ -897,6 +983,8 @@ export const auditEvents = pgTable(
 export type User = typeof users.$inferSelect;
 export type Preferences = typeof userPreferences.$inferSelect;
 export type Goal = typeof goals.$inferSelect;
+export type GoalParticipant = typeof goalParticipants.$inferSelect;
+export type GoalInvitation = typeof goalInvitations.$inferSelect;
 export type Milestone = typeof goalMilestones.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type WorkSession = typeof workSessions.$inferSelect;

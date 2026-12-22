@@ -40,6 +40,9 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
 ## Features
 
 - **Goals:** year → six months → quarter → month → week, with progress, pace and "expected by today".
+- **Together (shared and couples goals):** a guided four-step goal flow, goals with a partner or
+  with friends and family, invitations by email or by link (with the device share sheet), owner,
+  admin and member roles, everyone's part of the progress, and milestones anyone can tick off.
 - **Tasks:** statuses, priorities, dependencies, recurrence, estimates; list, board, calendar
   (day/week/month with drag and drop) and timeline views. Overlaps are blocked unless you choose
   "Schedule anyway". Unfinished work is carried over with its history, never deleted.

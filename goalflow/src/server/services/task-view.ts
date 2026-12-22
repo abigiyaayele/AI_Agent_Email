@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import type { TaskItem } from "@/components/tasks/task-list";
 import type { GoalOption } from "@/components/tasks/task-form";
 import { formatInstant } from "@/lib/domain/periods";
@@ -33,20 +33,32 @@ export function toTaskItem(row: { task: s.Task; goalTitle: string | null }, tz: 
   };
 }
 
-/** Open goals (with milestones) for task linking dropdowns. */
+/** Open goals (with milestones) for task linking dropdowns: your own goals and shared goals you take part in. */
 export async function goalOptions(userId: string): Promise<GoalOption[]> {
+  const open = inArray(s.goals.status, ["active", "not_started", "on_hold"]);
   const goals = await db()
-    .select({ id: s.goals.id, title: s.goals.title, level: s.goals.level })
+    .selectDistinct({ id: s.goals.id, title: s.goals.title, level: s.goals.level, kind: s.goals.kind, startDate: s.goals.startDate, sortOrder: s.goals.sortOrder })
     .from(s.goals)
-    .where(and(eq(s.goals.userId, userId), inArray(s.goals.status, ["active", "not_started", "on_hold"])))
+    .leftJoin(
+      s.goalParticipants,
+      and(eq(s.goalParticipants.goalId, s.goals.id), eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active")),
+    )
+    .where(and(open, or(eq(s.goals.userId, userId), isNotNull(s.goalParticipants.id))))
     .orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder));
-  const ms = await db()
-    .select({ id: s.goalMilestones.id, title: s.goalMilestones.title, goalId: s.goalMilestones.goalId })
-    .from(s.goalMilestones)
-    .where(eq(s.goalMilestones.userId, userId));
-  return goals.map((g) => ({ ...g, milestones: ms.filter((m) => m.goalId === g.id) }));
+  const ids = goals.map((g) => g.id);
+  const ms = ids.length
+    ? await db()
+        .select({ id: s.goalMilestones.id, title: s.goalMilestones.title, goalId: s.goalMilestones.goalId })
+        .from(s.goalMilestones)
+        .where(inArray(s.goalMilestones.goalId, ids))
+    : [];
+  return goals.map((g) => ({
+    id: g.id,
+    title: g.kind === "personal" ? g.title : `${g.title} (shared)`,
+    level: g.level,
+    milestones: ms.filter((m) => m.goalId === g.id),
+  }));
 }
-
 
 export function toSessionRow(w: s.WorkSession, tz: string, taskTitle?: string | null): SessionRow {
   return {
