@@ -127,7 +127,10 @@ function buildServer(p: Principal) {
       pt.RescheduleInput,
       (c, i) => pt.proposeReschedule(c, i, source),
     );
-    propose("propose_habit_checkin", "Propose checking in a habit for today or a past day (or removing a check-in).", pt.HabitCheckinInput, (c, i) =>
+    propose(
+      "propose_habit_checkin",
+      "Propose logging a habit for today or a past day: a check-in (or removing one), the day's total for amount or duration habits, or a slip for a habit to quit.",
+      pt.HabitCheckinInput, (c, i) =>
       pt.proposeHabitCheckin(c, i, source),
     );
   }

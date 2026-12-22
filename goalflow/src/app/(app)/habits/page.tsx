@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Flame } from "lucide-react";
-import { CheckButton, DayCell, NewHabitButton } from "@/components/habits/habit-client";
-import { weeklyConsistency } from "@/components/habits/habit-bits";
+import { Bell, Flame } from "lucide-react";
+import { DayCell, HabitLogControl, NewHabitButton } from "@/components/habits/habit-client";
+import { logInfo, weeklyConsistency } from "@/components/habits/habit-bits";
 import { ConsistencyChart } from "@/components/progress/charts";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Stat } from "@/components/ui";
-import { dayState, describeSchedule } from "@/lib/domain/habits";
+import { badDayState, describeSchedule, describeTarget } from "@/lib/domain/habits";
 import { formatDate, todayIn } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
 import { listHabits } from "@/server/services/habits";
@@ -26,8 +26,10 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
     goalOptions(user.id),
   ]);
 
-  const dueOrDone = habits.filter((h) => h.dueToday || h.doneToday);
-  const doneToday = habits.filter((h) => h.doneToday).length;
+  // Habits to quit have nothing to do, so "done today" only counts habits you build.
+  const building = habits.filter((h) => h.habit.kind === "build");
+  const dueOrDone = building.filter((h) => h.dueToday || h.doneToday);
+  const doneToday = building.filter((h) => h.doneToday).length;
   const c30 = habits.reduce((a, h) => ({ done: a.done + h.consistency30.done, expected: a.expected + h.consistency30.expected }), { done: 0, expected: 0 });
   const best = habits.reduce<(typeof habits)[number] | null>((b, h) => (!b || h.streak.current > b.streak.current ? h : b), null);
   const series = weeklyConsistency(habits, today, 12, wso);
@@ -56,23 +58,36 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
 
       {habits.length ? (
         <Card>
-          <CardHeader title={showArchived ? "Archived" : "Your habits"} subtitle={showArchived ? "History is kept. Restore a habit from its page." : "Tap the circle to check in for today, or a day in the strip to fix an earlier day."} />
+          <CardHeader title={showArchived ? "Archived" : "Your habits"} subtitle={
+              showArchived
+                ? "History is kept. Restore a habit from its page."
+                : "Tap the circle to log today, or a day in the strip to fix an earlier day. For habits to quit, the shield logs a slip."
+            } />
           <ul className="divide-y divide-border">
             {habits.map((h) => (
               <li key={h.habit.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
-                {showArchived ? null : <CheckButton habitId={h.habit.id} title={h.habit.title} date={today} done={h.doneToday} />}
+                {showArchived ? null : <HabitLogControl info={logInfo(h.habit)} date={today} done={h.doneToday} value={h.todayValue} />}
                 <div className="min-w-0 flex-1 basis-48">
                   <Link href={`/habits/${h.habit.id}`} className="font-medium hover:underline">
                     {h.habit.title}
                   </Link>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                    {h.habit.kind === "quit" ? <Badge tone="warn">quit</Badge> : null}
                     <span>{describeSchedule(h.habit)}</span>
+                    {describeTarget(h.habit) && describeTarget(h.habit) !== "Avoid" ? <span>· {describeTarget(h.habit)}</span> : null}
+                    {h.habit.reminderTime ? (
+                      <span className="inline-flex items-center gap-0.5" title="Daily reminder">
+                        <Bell size={11} aria-hidden />
+                        <span className="sr-only">Reminder at</span> {h.habit.reminderTime}
+                      </span>
+                    ) : null}
                     {h.habit.frequency === "weekly" ? (
                       <Badge tone={h.week.done >= h.week.target ? "ok" : "neutral"}>
                         {h.week.done}/{h.week.target} this week
                       </Badge>
                     ) : null}
-                    {!h.dueToday && !h.doneToday && h.habit.startDate <= today ? <Badge>rest day</Badge> : null}
+                    {h.habit.kind === "build" && !h.dueToday && !h.doneToday && h.habit.startDate <= today ? <Badge>rest day</Badge> : null}
+                    {h.slippedToday ? <Badge tone="danger">{h.habit.measure === "check" ? "slip today" : "over the limit today"}</Badge> : null}
                     {h.habit.startDate > today ? <Badge tone="info">starts {formatDate(h.habit.startDate, "d LLL")}</Badge> : null}
                     {h.goalTitle ? (
                       <Link href={`/goals/${h.habit.goalId}`} className="truncate hover:underline">
@@ -87,7 +102,17 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
                       <span className="text-[10px] text-muted" aria-hidden>
                         {formatDate(d.date, "ccccc")}
                       </span>
-                      <DayCell compact habitId={h.habit.id} date={d.date} state={d.state} undone={dayState(h.rule, new Set(), d.date, today)} label={formatDate(d.date, "EEEE d LLL")} today={today} />
+                      <DayCell
+                        compact
+                        habitId={h.habit.id}
+                        date={d.date}
+                        state={d.state}
+                        undone={badDayState(h.rule, d.date, today)}
+                        label={formatDate(d.date, "EEEE d LLL")}
+                        today={today}
+                        info={logInfo(h.habit)}
+                        value={d.value}
+                      />
                     </div>
                   ))}
                 </div>
@@ -95,7 +120,7 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
                   <span className={h.streak.current ? "flex items-center gap-1 font-medium text-warn" : "flex items-center gap-1 text-muted"} title={`Longest: ${plural(h.streak.longest, h.streak.unit)}`}>
                     <Flame size={16} aria-hidden />
                     <span className="tabular-nums">{h.streak.current}</span>
-                    <span className="sr-only">{h.streak.unit} streak</span>
+                    <span className="sr-only">{h.habit.kind === "quit" ? `${h.streak.unit}s clean` : `${h.streak.unit} streak`}</span>
                     <span className="text-xs font-normal text-muted" aria-hidden>
                       {h.streak.unit === "week" ? "wk" : "d"}
                     </span>
@@ -113,7 +138,9 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
           title={showArchived ? "No archived habits" : "No habits yet"}
           action={showArchived ? undefined : <NewHabitButton today={today} goals={goalOpts} label="Create your first habit" />}
         >
-          {showArchived ? null : "Habits are small things you repeat: every day, on chosen days, or a few times a week. Check them off to build streaks."}
+          {showArchived
+            ? null
+            : "Habits are small things you repeat (every day, on chosen days, or a few times a week) or things you want to stop. Track them as done or not, as an amount like glasses of water, or as time spent."}
         </EmptyState>
       )}
 

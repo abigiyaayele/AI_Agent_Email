@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { consistency, dayState, describeSchedule, dueToday, monthGrid, streaks, weeklyTarget, weekProgress, type HabitRule } from "@/lib/domain/habits";
+import {
+  badDayState,
+  consistency,
+  dayState,
+  describeSchedule,
+  describeTarget,
+  dueToday,
+  entryMet,
+  formatHabitValue,
+  goodDays,
+  monthGrid,
+  streaks,
+  weeklyTarget,
+  weekProgress,
+  type HabitRule,
+} from "@/lib/domain/habits";
+import { nextHabitFire, type HabitReminderInfo } from "@/lib/domain/reminders";
 import { addDays } from "@/lib/domain/periods";
 import { HabitSchema } from "@/lib/validation/habit";
 
@@ -102,5 +118,88 @@ describe("habit helpers", () => {
     expect(HabitSchema.safeParse({ title: "Run", frequency: "specific_days", startDate: TODAY }).success).toBe(false);
     expect(HabitSchema.safeParse({ title: "Run", frequency: "weekly", timesPerWeek: "8", startDate: TODAY }).success).toBe(false);
     expect(HabitSchema.safeParse({ title: "", startDate: TODAY }).success).toBe(false);
+  });
+});
+
+describe("amounts, durations and habits to quit", () => {
+  const water = { kind: "build" as const, measure: "amount" as const, target: 8 };
+  const quit = { kind: "quit" as const, measure: "check" as const, target: null };
+  const coffee = { kind: "quit" as const, measure: "amount" as const, target: 2 };
+
+  it("judges a day by its log", () => {
+    expect(entryMet(water, undefined)).toBe(false);
+    expect(entryMet(water, 5)).toBe(false);
+    expect(entryMet(water, 8)).toBe(true);
+    expect(entryMet(quit, undefined)).toBe(true);
+    expect(entryMet(quit, null)).toBe(false);
+    expect(entryMet(coffee, undefined)).toBe(true);
+    expect(entryMet(coffee, 2)).toBe(true);
+    expect(entryMet(coffee, 3)).toBe(false);
+    expect(entryMet({ kind: "build", measure: "check", target: null }, null)).toBe(true);
+  });
+
+  it("counts days clean for a habit to quit, today included until a slip", () => {
+    const h = { ...daily({ startDate: "2026-12-10" }), ...quit };
+    const slips = new Map<string, number | null>([["2026-12-12", null]]);
+    const good = goodDays(h, slips, TODAY);
+    expect([...good]).toEqual(["2026-12-10", "2026-12-11", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"]);
+    expect(streaks(h, good, TODAY)).toMatchObject({ current: 4, longest: 4, atRisk: false });
+    const slippedToday = goodDays(h, new Map([...slips, [TODAY, null]]), TODAY);
+    expect(streaks(h, slippedToday, TODAY).current).toBe(0);
+    expect(badDayState(h, TODAY, TODAY)).toBe("missed");
+    // Rest days of a quit habit on chosen days are neither clean nor slips.
+    const weekdays = { ...h, frequency: "specific_days" as const, daysOfWeek: [1, 2, 3, 4, 5] };
+    expect(goodDays(weekdays, new Map(), TODAY).has("2026-12-13")).toBe(false);
+    expect(badDayState(weekdays, "2026-12-13", TODAY)).toBe("rest");
+  });
+
+  it("counts a measured day only when it reaches the target", () => {
+    const h = { ...daily({ startDate: "2026-12-10" }), ...water };
+    const logs = new Map<string, number | null>([["2026-12-14", 8], ["2026-12-15", 9], [TODAY, 3]]);
+    const good = goodDays(h, logs, TODAY);
+    expect([...good]).toEqual(["2026-12-14", "2026-12-15"]);
+    expect(streaks(h, good, TODAY)).toMatchObject({ current: 2, atRisk: true });
+  });
+
+  it("describes targets and amounts in plain words", () => {
+    expect(describeTarget({ ...water, unit: "glasses" })).toBe("8 glasses a day");
+    expect(describeTarget({ kind: "build", measure: "duration", target: 90, unit: "" })).toBe("1 h 30 min a day");
+    expect(describeTarget({ ...coffee, unit: "coffees" })).toBe("At most 2 coffees a day");
+    expect(describeTarget({ ...coffee, target: 0, unit: "coffees" })).toBe("Avoid");
+    expect(describeTarget({ ...quit, unit: "" })).toBe("Avoid");
+    expect(describeTarget({ kind: "build", measure: "check", target: null, unit: "" })).toBeNull();
+    expect(formatHabitValue({ measure: "duration", unit: "" }, 45)).toBe("45 min");
+    expect(formatHabitValue({ measure: "duration", unit: "" }, 120)).toBe("2 h");
+    expect(formatHabitValue({ measure: "amount", unit: "km" }, 2.555)).toBe("2.56 km");
+  });
+
+  it("validates targets, units and quit frequencies", () => {
+    const base = { title: "Water", startDate: TODAY };
+    expect(HabitSchema.safeParse({ ...base, measure: "amount", target: "8" }).success).toBe(false); // no unit
+    expect(HabitSchema.safeParse({ ...base, measure: "amount", target: "", unit: "glasses" }).success).toBe(false);
+    expect(HabitSchema.safeParse({ ...base, measure: "duration", target: "0" }).success).toBe(false);
+    expect(HabitSchema.parse({ ...base, kind: "quit", measure: "amount", target: "0", unit: "coffees" })).toMatchObject({ target: 0, unit: "coffees" });
+    expect(HabitSchema.safeParse({ ...base, kind: "quit", frequency: "weekly" }).success).toBe(false);
+    expect(HabitSchema.parse({ ...base, measure: "check", target: "5", unit: "x", reminderTime: "" })).toMatchObject({ target: null, unit: "", reminderTime: null });
+    expect(HabitSchema.parse({ ...base, reminderTime: "07:30" }).reminderTime).toBe("07:30");
+    expect(HabitSchema.safeParse({ ...base, reminderTime: "25:00" }).success).toBe(false);
+  });
+});
+
+describe("habit reminders", () => {
+  const h: HabitReminderInfo = { frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5, 6, 7], startDate: "2026-12-01", reminderTime: "07:30", archived: false };
+
+  it("fires at the local time on scheduled days only", () => {
+    expect(nextHabitFire(h, "Europe/Berlin", new Date("2026-12-16T05:00:00Z"))).toEqual(new Date("2026-12-16T06:30:00Z"));
+    expect(nextHabitFire(h, "Europe/Berlin", new Date("2026-12-16T06:30:00Z"))).toEqual(new Date("2026-12-17T06:30:00Z"));
+    // Weekdays only: from Friday evening, the next one is Monday.
+    const weekdays = { ...h, frequency: "specific_days" as const, daysOfWeek: [1, 2, 3, 4, 5] };
+    expect(nextHabitFire(weekdays, "UTC", new Date("2026-12-18T20:00:00Z"))).toEqual(new Date("2026-12-21T07:30:00Z"));
+  });
+
+  it("waits for the start date and stays quiet when archived or without a time", () => {
+    expect(nextHabitFire({ ...h, startDate: "2027-02-01" }, "UTC", new Date("2026-12-16T00:00:00Z"))).toEqual(new Date("2027-02-01T07:30:00Z"));
+    expect(nextHabitFire({ ...h, archived: true }, "UTC", new Date("2026-12-16T00:00:00Z"))).toBeNull();
+    expect(nextHabitFire({ ...h, reminderTime: null }, "UTC", new Date("2026-12-16T00:00:00Z"))).toBeNull();
   });
 });

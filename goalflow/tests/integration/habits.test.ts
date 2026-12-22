@@ -46,11 +46,11 @@ describe("habits", () => {
     expect(await listHabits(u.id, TODAY)).toHaveLength(0);
     expect(await listHabits(u.id, TODAY, 1, { archived: true })).toHaveLength(1);
     await updateHabit(u.id, h.id, habit({ title: "Read daily", frequency: "weekly", timesPerWeek: "4" }));
-    const got = await getHabit(u.id, h.id);
+    const got = await getHabit(u.id, h.id, TODAY);
     expect(got?.habit).toMatchObject({ title: "Read daily", frequency: "weekly", timesPerWeek: 4 });
     expect([...got!.done]).toEqual(["2026-12-15"]);
     await deleteHabit(u.id, h.id);
-    expect(await getHabit(u.id, h.id)).toBeNull();
+    expect(await getHabit(u.id, h.id, TODAY)).toBeNull();
     expect(await db().select().from(s.habitCheckins)).toHaveLength(0);
   });
 
@@ -61,8 +61,8 @@ describe("habits", () => {
     await expect(setCheckin(b.id, h.id, TODAY, true, TODAY)).rejects.toBeInstanceOf(HabitError);
     await expect(updateHabit(b.id, h.id, habit({ title: "Mine now" }))).rejects.toBeInstanceOf(HabitError);
     await deleteHabit(b.id, h.id);
-    expect(await getHabit(a.id, h.id)).not.toBeNull();
-    expect(await getHabit(b.id, h.id)).toBeNull();
+    expect(await getHabit(a.id, h.id, TODAY)).not.toBeNull();
+    expect(await getHabit(b.id, h.id, TODAY)).toBeNull();
     const goal = await db().insert(s.goals).values({ userId: b.id, level: "year", title: "B's goal", startDate: "2026-01-01", targetDate: "2026-12-31" }).returning();
     await expect(createHabit(a.id, habit({ goalId: goal[0]!.id }))).rejects.toBeInstanceOf(HabitError);
     // The database refuses a check-in that points at another user's habit.

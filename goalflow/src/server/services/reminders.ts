@@ -1,6 +1,8 @@
-import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Channel, ReminderKind } from "@/lib/constants";
-import { computeNextFire, fireKey, SYSTEM_REMINDERS, type ReminderPrefs } from "@/lib/domain/reminders";
+import { describeTarget, dueToday, formatHabitValue, formatProgress, goodDays, weekStart, type HabitEntries } from "@/lib/domain/habits";
+import { todayIn } from "@/lib/domain/periods";
+import { computeNextFire, fireKey, SYSTEM_REMINDERS, type HabitReminderInfo, type ReminderPrefs } from "@/lib/domain/reminders";
 import type { RecurrenceRule } from "@/lib/domain/recurrence";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
@@ -40,7 +42,7 @@ export async function syncSystemReminders(ex: Executor, userId: string, prefs: P
     const [existing] = await ex
       .select()
       .from(s.reminders)
-      .where(and(eq(s.reminders.userId, userId), eq(s.reminders.kind, def.kind), isNull(s.reminders.taskId), isNull(s.reminders.goalId)));
+      .where(and(eq(s.reminders.userId, userId), eq(s.reminders.kind, def.kind), isNull(s.reminders.taskId), isNull(s.reminders.goalId), isNull(s.reminders.habitId)));
     if (existing) {
       await ex.update(s.reminders).set({ nextFireAt: next }).where(eq(s.reminders.id, existing.id));
     } else {
@@ -117,6 +119,76 @@ export async function syncTaskReminders(
   }
 }
 
+const habitInfo = (h: Pick<s.Habit, "frequency" | "daysOfWeek" | "startDate" | "reminderTime" | "archivedAt">): HabitReminderInfo => ({
+  frequency: h.frequency,
+  daysOfWeek: h.daysOfWeek,
+  startDate: h.startDate,
+  reminderTime: h.reminderTime,
+  archived: Boolean(h.archivedAt),
+});
+
+/**
+ * Keep a habit's reminder row in step with the habit: created when it gets a reminder time,
+ * rescheduled when its time, days, start or archive state change, removed when the time is cleared.
+ * Pausing it on the Reminders tab is kept across edits.
+ */
+export async function syncHabitReminder(ex: Executor, userId: string, habit: s.Habit, prefs: Prefs, now: Date = new Date()) {
+  const [row] = await ex.select().from(s.reminders).where(and(eq(s.reminders.userId, userId), eq(s.reminders.habitId, habit.id)));
+  if (!habit.reminderTime) {
+    if (row) await ex.delete(s.reminders).where(eq(s.reminders.id, row.id));
+    return;
+  }
+  const next = computeNextFire({ kind: "habit", offsetMinutes: null, rule: null, fixedAt: null, task: null, habit: habitInfo(habit) }, toReminderPrefs(prefs), now);
+  const values = { title: habitReminderTitle(habit), url: `/habits/${habit.id}`, nextFireAt: next };
+  if (row) await ex.update(s.reminders).set(values).where(eq(s.reminders.id, row.id));
+  else
+    await ex.insert(s.reminders).values({
+      userId,
+      kind: "habit",
+      habitId: habit.id,
+      body: "",
+      channels: prefs.defaultChannels.length ? prefs.defaultChannels : ["in_app"],
+      ...values,
+    });
+}
+
+/** Reschedule every habit reminder of a user, e.g. after a time zone change. */
+export async function syncAllHabitReminders(ex: Executor, userId: string, prefs: Prefs, now: Date = new Date()) {
+  const rows = await ex
+    .select({ habit: s.habits })
+    .from(s.reminders)
+    .innerJoin(s.habits, eq(s.habits.id, s.reminders.habitId))
+    .where(eq(s.reminders.userId, userId));
+  for (const { habit } of rows) await syncHabitReminder(ex, userId, habit, prefs, now);
+}
+
+const habitReminderTitle = (h: Pick<s.Habit, "title" | "kind">) => (h.kind === "quit" ? `Stay on track: ${h.title}` : `Habit: ${h.title}`);
+
+/**
+ * What a habit reminder says when it fires on `date`, or null to stay quiet because the habit is
+ * already done for the day (or this week's target is met). Habits to quit always get their nudge
+ * unless the limit is already broken, since there is nothing left to protect that day.
+ */
+async function habitReminderBody(ex: Executor, habit: s.Habit, date: string, weekStartsOn: number): Promise<string | null> {
+  const from = weekStart(date, weekStartsOn);
+  const rows = await ex
+    .select({ date: s.habitCheckins.date, value: s.habitCheckins.value })
+    .from(s.habitCheckins)
+    .where(and(eq(s.habitCheckins.habitId, habit.id), gte(s.habitCheckins.date, habit.kind === "quit" ? date : from), lte(s.habitCheckins.date, date)));
+  const entries: HabitEntries = new Map(rows.map((r) => [r.date, r.value]));
+  const today = entries.get(date);
+  const target = describeTarget(habit);
+  if (habit.kind === "quit") {
+    if (!goodDays(habit, entries, date).has(date)) return null;
+    if (habit.measure === "check") return "Keep today clean. Log a slip on the habit's page if one happens.";
+    return `${formatHabitValue(habit, today ?? 0)} so far today. ${target}.`;
+  }
+  const done = goodDays(habit, entries, date);
+  if (!dueToday(habit, done, date, weekStartsOn)) return null;
+  if (habit.measure === "check") return habit.description ? habit.description.slice(0, 200) : "Check in when it's done.";
+  return `${formatProgress(habit, today ?? 0)} so far today.`;
+}
+
 const reminderTitle = (kind: ReminderKind, title: string) => (kind === "task_start" ? `Starting soon: ${title}` : `Deadline: ${title}`);
 
 export async function createCustomReminder(
@@ -149,10 +221,11 @@ export async function createCustomReminder(
 
 export async function listReminders(userId: string) {
   return db()
-    .select({ reminder: s.reminders, rule: s.recurringRules, taskTitle: s.tasks.title })
+    .select({ reminder: s.reminders, rule: s.recurringRules, taskTitle: s.tasks.title, habit: s.habits })
     .from(s.reminders)
     .leftJoin(s.recurringRules, eq(s.recurringRules.id, s.reminders.recurringRuleId))
     .leftJoin(s.tasks, eq(s.tasks.id, s.reminders.taskId))
+    .leftJoin(s.habits, eq(s.habits.id, s.reminders.habitId))
     .where(eq(s.reminders.userId, userId))
     .orderBy(sql`${s.reminders.nextFireAt} asc nulls last`);
 }
@@ -165,8 +238,9 @@ export async function setReminderActive(userId: string, id: string, active: bool
     if (active && (!next || next < now)) {
       const [rule] = r.recurringRuleId ? await tx.select().from(s.recurringRules).where(eq(s.recurringRules.id, r.recurringRuleId)) : [null];
       const [task] = r.taskId ? await tx.select().from(s.tasks).where(eq(s.tasks.id, r.taskId)) : [null];
+      const [habit] = r.habitId ? await tx.select().from(s.habits).where(eq(s.habits.id, r.habitId)) : [null];
       next = computeNextFire(
-        { kind: r.kind, offsetMinutes: r.offsetMinutes, rule: toRule(rule ?? null), fixedAt: null, task: task ?? null },
+        { kind: r.kind, offsetMinutes: r.offsetMinutes, rule: toRule(rule ?? null), fixedAt: null, task: task ?? null, habit: habit ? habitInfo(habit) : null },
         toReminderPrefs(prefs),
         now,
       );
@@ -219,7 +293,14 @@ export async function processDueReminders(opts: { now?: Date; userId?: string; l
       const [rule] = r.recurringRuleId
         ? await tx.select().from(s.recurringRules).where(eq(s.recurringRules.id, r.recurringRuleId))
         : [null];
-      const skip = task && task.status === "done";
+      const [habit] = r.habitId ? await tx.select().from(s.habits).where(eq(s.habits.id, r.habitId)) : [null];
+      let body = r.body;
+      let skip = Boolean(task && task.status === "done");
+      if (habit) {
+        const said = habit.archivedAt ? null : await habitReminderBody(tx, habit, todayIn(prefs.timezone, fireAt), prefs.weekStartsOn);
+        if (said === null) skip = true;
+        else body = said;
+      }
       if (!skip) {
         const [n] = await tx
           .insert(s.notifications)
@@ -228,7 +309,7 @@ export async function processDueReminders(opts: { now?: Date; userId?: string; l
             reminderId: r.id,
             fireKey: fireKey(r.id, fireAt),
             title: r.title,
-            body: r.body,
+            body,
             url: r.url,
             deliveredChannels: ["in_app"],
           })
@@ -241,7 +322,7 @@ export async function processDueReminders(opts: { now?: Date; userId?: string; l
       }
       const after = new Date(Math.max(fireAt.getTime(), now.getTime()));
       const next = computeNextFire(
-        { kind: r.kind, offsetMinutes: r.offsetMinutes, rule: toRule(rule ?? null), fixedAt: null, task: task ?? null },
+        { kind: r.kind, offsetMinutes: r.offsetMinutes, rule: toRule(rule ?? null), fixedAt: null, task: task ?? null, habit: habit ? habitInfo(habit) : null },
         toReminderPrefs(prefs),
         after,
       );

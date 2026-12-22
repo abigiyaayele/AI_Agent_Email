@@ -10,7 +10,7 @@ import { closeDb, db } from "../src/server/db/client";
 import * as s from "../src/server/db/schema";
 import { getPreferences, registerUser } from "../src/server/services/account";
 import { createGoal, recordProgress } from "../src/server/services/goals";
-import { createHabit, setCheckin } from "../src/server/services/habits";
+import { createHabit, logHabit, setCheckin } from "../src/server/services/habits";
 import { createNote, journalFor, saveNote } from "../src/server/services/notes";
 import { createTask, setTaskStatus } from "../src/server/services/tasks";
 import { saveManualSession } from "../src/server/services/timer";
@@ -67,20 +67,26 @@ async function main() {
     }
   }
 
-  // Habits: a daily one with a long streak, a weekday one with a few misses, a 3×/week one.
+  // Habits: a daily one with a long streak, a weekday one with a few misses, a 3×/week one,
+  // an amount (water), a time habit (meditation) and one to quit (late-night snacks).
   const habitStart = addDays(today, -42);
+  const check = { kind: "build" as const, measure: "check" as const, target: null, unit: "", reminderTime: null };
   const habitPlan = [
-    { title: "Read for 20 minutes", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: yearGoal.id, skip: (d: number) => d === -30 || d === -17 },
-    { title: "Stretch in the morning", frequency: "specific_days" as const, days: [1, 2, 3, 4, 5], times: 5, goalId: null, skip: (d: number) => d % 6 === 0 },
-    { title: "Strength workout", frequency: "weekly" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 3, goalId: fitness.id, skip: (d: number) => Math.abs(d) % 3 !== 0 },
+    { ...check, title: "Read for 20 minutes", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: yearGoal.id, reminderTime: "21:00", skip: (d: number) => d === -30 || d === -17 },
+    { ...check, title: "Stretch in the morning", frequency: "specific_days" as const, days: [1, 2, 3, 4, 5], times: 5, goalId: null, skip: (d: number) => d % 6 === 0 },
+    { ...check, title: "Strength workout", frequency: "weekly" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 3, goalId: fitness.id, skip: (d: number) => Math.abs(d) % 3 !== 0 },
+    { ...check, title: "Drink water", measure: "amount" as const, target: 8, unit: "glasses", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: null, reminderTime: "15:00", skip: () => false, value: (d: number) => 4 + (Math.abs(d * 7) % 6) },
+    { ...check, title: "Meditate", measure: "duration" as const, target: 15, frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: null, skip: (d: number) => d % 5 === 0, value: (d: number) => [10, 15, 20, 15][Math.abs(d) % 4]! },
+    { ...check, title: "Late-night snacks", kind: "quit" as const, frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: fitness.id, skip: (d: number) => !(d === -25 || d === -11), slip: true },
   ];
-  for (const hp of habitPlan) {
-    const h = await createHabit(user.id, { title: hp.title, description: "", frequency: hp.frequency, daysOfWeek: hp.days, timesPerWeek: hp.times, startDate: habitStart, goalId: hp.goalId });
+  for (const { skip, days, times, value, slip, ...hp } of habitPlan as ((typeof habitPlan)[number] & { value?: (d: number) => number; slip?: boolean })[]) {
+    const h = await createHabit(user.id, { ...hp, description: "", daysOfWeek: days, timesPerWeek: times, startDate: habitStart });
     for (let d = -42; d < 0; d++) {
       const date = addDays(today, d);
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
-      if (hp.skip(d) || (hp.frequency === "specific_days" && !hp.days.includes(weekday))) continue;
-      await setCheckin(user.id, h.id, date, true, today);
+      if (skip(d) || (hp.frequency === "specific_days" && !days.includes(weekday))) continue;
+      if (value) await logHabit(user.id, h.id, date, { value: value(d) }, today);
+      else await setCheckin(user.id, h.id, date, !slip, today);
     }
   }
 

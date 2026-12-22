@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import type { ReminderKind } from "@/lib/constants";
+import type { HabitFrequency, ReminderKind } from "@/lib/constants";
 import { nextOccurrence, type RecurrenceRule } from "./recurrence";
 
 export type ReminderPrefs = {
@@ -53,6 +53,36 @@ export function nextSystemFire(kind: ReminderKind, prefs: ReminderPrefs, after: 
   }
 }
 
+export type HabitReminderInfo = {
+  frequency: HabitFrequency;
+  daysOfWeek: number[];
+  startDate: string;
+  reminderTime: string | null;
+  archived: boolean;
+};
+
+/**
+ * Next time a habit's reminder fires after `after`: its reminder time on the next day the habit
+ * is scheduled (weekly habits: any day), never before its start date. Archived habits and habits
+ * without a reminder time never fire.
+ */
+export function nextHabitFire(h: HabitReminderInfo, tz: string, after: Date): Date | null {
+  if (!h.reminderTime || h.archived) return null;
+  const base = DateTime.fromJSDate(after, { zone: tz });
+  for (let i = 0; i <= 8; i++) {
+    const d = base.plus({ days: i });
+    const date = d.toISODate()!;
+    if (date < h.startDate) continue;
+    if (h.frequency === "specific_days" && !h.daysOfWeek.includes(d.weekday)) continue;
+    const at = atLocal(d, h.reminderTime, tz);
+    if (at.toMillis() > after.getTime()) return at.toJSDate();
+  }
+  // Start date more than a week away: fire on the first scheduled day from the start.
+  const start = DateTime.fromISO(h.startDate, { zone: tz });
+  if (start.toMillis() > base.toMillis()) return nextHabitFire(h, tz, start.minus({ minutes: 1 }).toJSDate());
+  return null;
+}
+
 export type ReminderLike = {
   kind: ReminderKind;
   offsetMinutes: number | null;
@@ -60,6 +90,7 @@ export type ReminderLike = {
   /** For one-off custom reminders: the requested fire time. */
   fixedAt: Date | null;
   task: { scheduledStart: Date | null; dueAt: Date | null; status: string } | null;
+  habit?: HabitReminderInfo | null;
 };
 
 /**
@@ -78,6 +109,8 @@ export function computeNextFire(r: ReminderLike, prefs: ReminderPrefs, after: Da
       const at = new Date(r.task.dueAt.getTime() - (r.offsetMinutes ?? 0) * 60_000);
       return at > after ? at : null;
     }
+    case "habit":
+      return r.habit ? nextHabitFire(r.habit, prefs.timezone, after) : null;
     case "custom":
       if (r.rule) return nextOccurrence(r.rule, after);
       return r.fixedAt && r.fixedAt > after ? r.fixedAt : null;

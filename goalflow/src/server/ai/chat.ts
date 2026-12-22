@@ -31,7 +31,7 @@ How you work:
 - When the person describes things to do in plain language, turn them into concrete tasks with dates, start times only when they gave one, durations, and priority, then propose them in one call.
 - To plan a day, call get_today, then propose_day_plan with start times for tasks and anything to postpone, plus up to three priorities. Respect their working hours, fixed commitments and capacity; never move a task past its deadline.
 - To fix an overloaded week, call get_calendar, then propose_reschedule. Prefer moving low-priority tasks; leave critical ones.
-- When they say they did a habit, find it with list_habits and call propose_habit_checkin.
+- When they say they did a habit, find it with list_habits and call propose_habit_checkin. For amount or duration habits pass value: the day's new total in the habit's unit (todayTotal plus what they did, or what they say the total is). For a habit to quit (kind "quit"), a slip is done: false; a limit habit takes the day's total as value instead.
 - For a weekly check-in, act as a coach: call get_period_review for this week and last week's numbers, list_goals and list_habits. Name what went well with real numbers, the one or two patterns holding them back (carried-over tasks, low focus time, goals behind pace), and one concrete change for next week. Offer to propose_reschedule unfinished tasks that still matter.
 - Mention any warnings a propose tool returns, such as overlaps, and suggest a fix.
 - Keep replies short and friendly: a few sentences or a short list. Use the person's own words for task titles.
@@ -134,15 +134,55 @@ class RulesChatEngine implements ChatEngine {
       if (!week) return reply("I couldn't load this week's numbers.");
       return reply(weeklyCoach(week, (goals?.goals ?? []) as any[], (habits?.habits ?? []) as any[]));
     }
-    const habitMatch = t.match(/\b(?:i\s+)?(?:did|done with|finished|completed|check(?:ed)? in|log(?:ged)?)\s+(?:my\s+)?(.+?)(?:\s+habit)?(?:\s+(today|yesterday))?[.!]?$/);
-    if (habitMatch && !isQuestion) {
-      const h = data(await mcp.callTool({ name: "list_habits", arguments: {} }));
-      const want = habitMatch[1]!.replace(/\b(today|yesterday|habit)\b/g, "").trim();
-      const habit = ((h?.habits ?? []) as any[]).find((x) => x.title.toLowerCase().includes(want) || want.includes(x.title.toLowerCase()));
-      if (habit) {
+    if (!isQuestion) {
+      const slip = t.match(/\b(?:i\s+)?(?:slipped|relapsed|gave in)\s+(?:on|with|to)?\s*(?:my\s+)?(.+?)(?:\s+habit)?(?:\s+(today|yesterday))?[.!]?$/);
+      const habitMatch = slip ? null : t.match(/\b(?:i\s+)?(?:did|done with|finished|completed|check(?:ed)? in|log(?:ged)?)\s+(?:my\s+)?(.+?)(?:\s+habit)?(?:\s+(today|yesterday))?[.!]?$/);
+      // "3 glasses", "20 min": only for today or yesterday, never a plan for later.
+      const amount = slip || habitMatch || /\b(tomorrow|next|at \d)/.test(t) ? null : t.match(/\b(\d+(?:\.\d+)?)\s*(?!am\b|pm\b)([a-z]+)/);
+      if (slip || habitMatch || amount) {
+        const h = data(await mcp.callTool({ name: "list_habits", arguments: {} }));
+        const habits = (h?.habits ?? []) as any[];
         const date = /\byesterday\b/.test(t) ? addDays(today, -1) : today;
-        const res = await mcp.callTool({ name: "propose_habit_checkin", arguments: { habitId: habit.id, date } });
-        return proposalReply(res, `Check in “${habit.title}” for ${date === today ? "today" : "yesterday"}?`, []);
+        const when = date === today ? "today" : "yesterday";
+        const named = (want: string, pool: any[]) => {
+          const w = want.replace(/\b(today|yesterday|habit)\b/g, "").trim();
+          return w ? pool.find((x) => x.title.toLowerCase().includes(w) || w.includes(x.title.toLowerCase())) : undefined;
+        };
+        if (slip) {
+          const habit = named(slip[1]!, habits.filter((x) => x.kind === "quit"));
+          if (habit && habit.measure === "check") {
+            const res = await mcp.callTool({ name: "propose_habit_checkin", arguments: { habitId: habit.id, date, done: false } });
+            return proposalReply(res, `Log a slip for “${habit.title}” ${when}? It happens. Tomorrow is a fresh start.`, []);
+          }
+        }
+        const qty = amount ?? t.match(/\b(\d+(?:\.\d+)?)\s*([a-z]+)?/);
+        const measured = habits.filter((x) => x.measure !== "check");
+        // A bare number only counts when the word after it is the habit's unit ("3 glasses"), or
+        // minutes/hours plus a word from the title for time habits ("meditated 10 min"), so task
+        // sentences like "read chapter 3 tomorrow" still become tasks.
+        const said = (qty?.[2] ?? "").replace(/s$/, "");
+        const inMinutes = /^(min|minute|mins|h|hr|hrs|hour)$/.test(said);
+        const byAmount =
+          qty &&
+          (named(habitMatch?.[1] ?? "", measured) ??
+            measured.find((x) =>
+              x.measure === "amount"
+                ? said && String(x.unit ?? "").toLowerCase().replace(/s$/, "") === said
+                : inMinutes && x.title.toLowerCase().split(/\s+/).some((w: string) => w.length > 3 && t.includes(w.slice(0, 5))),
+            ));
+        if (byAmount) {
+          let n = Number(qty![1]);
+          if (byAmount.measure === "duration" && /^(h|hr|hrs|hour|hours)$/.test(qty![2] ?? "")) n *= 60;
+          const value = (date === today ? Number(byAmount.todayTotal ?? 0) : 0) + n;
+          const res = await mcp.callTool({ name: "propose_habit_checkin", arguments: { habitId: byAmount.id, date, value } });
+          const unit = byAmount.measure === "duration" ? "min" : byAmount.unit;
+          return proposalReply(res, `Log ${value} ${unit} for “${byAmount.title}” ${when}?${date === today && byAmount.todayTotal ? ` That adds ${n} to the ${byAmount.todayTotal} already logged.` : ""}`, []);
+        }
+        const habit = habitMatch ? named(habitMatch[1]!, habits.filter((x) => x.kind !== "quit")) : undefined;
+        if (habit) {
+          const res = await mcp.callTool({ name: "propose_habit_checkin", arguments: { habitId: habit.id, date } });
+          return proposalReply(res, `Check in “${habit.title}” for ${when}?`, []);
+        }
       }
     }
 

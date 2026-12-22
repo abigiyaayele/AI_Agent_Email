@@ -8,7 +8,7 @@ import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { assistantBrief } from "@/server/services/assistant";
 import { getGoalDetail, loadGoalForest } from "@/server/services/goals";
-import { listHabits } from "@/server/services/habits";
+import { listHabits, type HabitSummary } from "@/server/services/habits";
 import { periodReview } from "@/server/services/reviews";
 import { createSuggestion, ProposedTaskSchema, type ProposedTask } from "@/server/services/suggestions";
 import { findScheduleConflicts, getTask, listTasks, materializeRecurring, tasksInRange, toLoadTask } from "@/server/services/tasks";
@@ -114,7 +114,7 @@ export async function getToday(ctx: ToolContext, input: z.infer<typeof GetTodayI
     plannedMinutes: open.reduce((sum, r) => sum + plannedMinutes(toLoadTask(r.task)), 0),
     tasks: rows.map((r) => taskSummary(r.task, tz, r.goalTitle)),
     overdue: overdue.map((r) => taskSummary(r.task, tz, r.goalTitle)),
-    habits: habits.map((h) => ({ id: h.habit.id, title: h.habit.title, dueToday: h.dueToday, doneToday: h.doneToday, streak: h.streak })),
+    habits: habits.map((h) => ({ ...habitShape(h), dueToday: h.dueToday, doneToday: h.doneToday, streak: h.streak })),
   };
 }
 
@@ -139,15 +139,31 @@ export async function getTaskTool(ctx: ToolContext, input: z.infer<typeof IdInpu
   };
 }
 
+/**
+ * What a habit is and how it is logged, for the model: kind "quit" means doneToday is "clean so
+ * far" and a slip is logged with done false; amount/duration habits log the day's total in `unit`.
+ */
+function habitShape(h: HabitSummary) {
+  const { habit } = h;
+  return {
+    id: habit.id,
+    title: habit.title,
+    kind: habit.kind,
+    measure: habit.measure,
+    ...(habit.measure === "check" ? {} : { unit: habit.measure === "duration" ? "minutes" : habit.unit, [habit.kind === "quit" ? "dailyLimit" : "dailyTarget"]: habit.target, todayTotal: h.todayValue }),
+    ...(habit.kind === "quit" ? { slippedToday: h.slippedToday } : {}),
+  };
+}
+
 export async function listHabitsTool(ctx: ToolContext) {
   const today = todayIn(ctx.prefs.timezone, ctx.now);
   const habits = await listHabits(ctx.userId, today, ctx.prefs.weekStartsOn);
   return {
     today,
     habits: habits.map((h) => ({
-      id: h.habit.id,
-      title: h.habit.title,
+      ...habitShape(h),
       frequency: h.habit.frequency,
+      reminderTime: h.habit.reminderTime,
       goal: h.goalTitle,
       dueToday: h.dueToday,
       doneToday: h.doneToday,
