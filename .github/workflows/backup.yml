@@ -1,0 +1,107 @@
+name: Database backup
+
+# Nightly encrypted backup of the production database, with a test restore every time.
+# Turned off until the repository variable BACKUP_ENABLED is "true". Setup: goalflow/docs/DEPLOYMENT.md
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR || '17' }}
+      RESTORE_URL: postgres://restore:restore@localhost:5432/restore_check
+      BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+    services:
+      # Throwaway database for the test restore. Same major version as production.
+      postgres:
+        image: postgres:${{ vars.BACKUP_PG_MAJOR || '17' }}
+        env:
+          POSTGRES_USER: restore
+          POSTGRES_PASSWORD: restore
+          POSTGRES_DB: restore_check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U restore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: goalflow/scripts
+
+      - name: Install pg_dump ${{ env.PG_MAJOR }} and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common age >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq "postgresql-client-$PG_MAJOR" >/dev/null
+          echo "/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_PATH"
+
+      - name: Dump and encrypt
+        id: dump
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
+          BACKUP_PLAINTEXT_COPY: ${{ runner.temp }}/check.dump
+        run: |
+          [[ -n "$DATABASE_URL" ]] || { echo "::error::Secret BACKUP_DATABASE_URL is not set"; exit 1; }
+          [[ -n "$BACKUP_AGE_RECIPIENTS" ]] || { echo "::error::Variable BACKUP_AGE_RECIPIENTS is not set"; exit 1; }
+          file=$(goalflow/scripts/backup.sh "$RUNNER_TEMP/backups")
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$file")" >> "$GITHUB_OUTPUT"
+          echo "Encrypted backup: $(basename "$file"), $(du -h "$file" | cut -f1)"
+
+      - name: Test restore on a throwaway database
+        run: goalflow/scripts/restore.sh "$RUNNER_TEMP/check.dump" "$RESTORE_URL"
+
+      - name: Delete the unencrypted copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/check.dump"
+
+      - name: Upload to the backup bucket
+        if: env.BACKUP_S3_BUCKET != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION || 'auto' }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+        run: |
+          endpoint=()
+          [[ -n "$BACKUP_S3_ENDPOINT" ]] && endpoint=(--endpoint-url "$BACKUP_S3_ENDPOINT")
+          aws s3 cp "${endpoint[@]}" --only-show-errors "${{ steps.dump.outputs.file }}" "s3://$BACKUP_S3_BUCKET/goalflow/${{ steps.dump.outputs.name }}"
+          echo "Uploaded ${{ steps.dump.outputs.name }}"
+
+      # Fallback when no bucket is set up. The file is encrypted, but in a public repository
+      # anyone signed in to GitHub can download workflow artifacts, so prefer a private bucket.
+      - name: Keep as a workflow artifact
+        if: env.BACKUP_S3_BUCKET == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.dump.outputs.name }}
+          path: ${{ steps.dump.outputs.file }}
+          retention-days: ${{ fromJSON(vars.BACKUP_ARTIFACT_DAYS || '14') }}
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Alert on failure
+        if: failure()
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          [[ -n "$ALERT_WEBHOOK_URL" ]] || exit 0
+          msg="GoalFlow database backup failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          curl -fsS -m 10 -H 'content-type: application/json' -d "$(jq -n --arg m "$msg" '{text:$m,content:$m}')" "$ALERT_WEBHOOK_URL" >/dev/null
