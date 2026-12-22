@@ -88,6 +88,26 @@ works as the database: paste its connection string) with **built-in session auth
   for deadlines, overlaps and capacity, and records the task's start and deadline at proposal
   time: accepting refuses a move if the task changed since, and applies all moves or none. MCP
   prompts `plan_my_day`, `weekly_review` and `rebalance` match the chat's quick buttons.
+- **Outside apps (OAuth 2.1)** (`src/server/oauth/`, `/oauth/*`, `/.well-known/*`): Claude,
+  Claude Code and other MCP clients connect to `/api/mcp` after the person approves them, following
+  the MCP authorization spec (2026-07-28). A 401 from `/api/mcp` names the protected resource
+  metadata (RFC 9728), which points at GoalFlow's own authorization server metadata (RFC 8414).
+  Apps identify themselves with a Client ID Metadata Document (fetched over https only, never from
+  private addresses, size and time capped, cached per Cache-Control) or, for older clients, dynamic
+  registration (shown as "not verified"). Public clients only, PKCE S256 required, redirect URIs
+  matched exactly (loopback on any port), `iss` in the response (RFC 9207), tokens bound to the
+  `/api/mcp` resource (RFC 8707). The approval page shows the app, where the person is sent back,
+  a warning for loopback-only apps, and lets them leave out "suggest changes". Codes live two
+  minutes and work once (a reused code revokes the connection). Access tokens are `mcp_tokens`
+  rows linked to an `oauth_grants` row and live one hour; refresh tokens rotate on every use and a
+  refresh token that comes back later revokes the connection. Settings → Connected apps lists each
+  grant with its last use; Remove revokes the grant and every token at once. Apps get exactly the
+  same tools and propose-then-approve rule as the in-app chat. Security review notes: metadata is
+  fetched with a DNS-pinned lookup (the checked address is the connected address); request errors
+  are redirected only to apps with a published metadata document, never to self-registered ones
+  (no open redirect); refresh requires the app's client_id; the sign-in `next` path refuses
+  `//` and backslashes; the approval page is rate limited per person. The issuer and token
+  audience come from `APP_URL`, falling back to Vercel's production domain when it is unset.
 - **AI privacy and limits**: journal and note text reaches the AI (review summaries,
   `get_period_review`) only when the person turns on `ai_share_journal` in Settings. AI chat
   replies are capped per person per day (`AI_DAILY_MESSAGE_LIMIT`, default 50); after that the

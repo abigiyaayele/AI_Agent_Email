@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { MCP_SCOPES, type McpScope } from "@/lib/constants";
-import { db } from "@/server/db/client";
+import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 
 /**
@@ -14,25 +14,50 @@ export const CHAT_TOKEN_TTL_SECONDS = 5 * 60;
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export type McpPrincipal = { tokenId: string; userId: string; client: string; scopes: McpScope[]; expiresAt: Date };
+export type McpPrincipal = { tokenId: string; userId: string; client: string; scopes: McpScope[]; expiresAt: Date; grantId: string | null };
 
-export async function issueMcpToken(userId: string, client: string, scopes: McpScope[], ttlSeconds = CHAT_TOKEN_TTL_SECONDS, now = new Date()) {
+const TOUCH_EVERY_MS = 5 * 60_000;
+
+export async function issueMcpToken(
+  userId: string,
+  client: string,
+  scopes: McpScope[],
+  ttlSeconds = CHAT_TOKEN_TTL_SECONDS,
+  now = new Date(),
+  opts: { grantId?: string; ex?: Executor } = {},
+) {
   const token = MCP_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-  const [row] = await db()
+  const [row] = await (opts.ex ?? db())
     .insert(s.mcpTokens)
-    .values({ userId, tokenHash: hash(token), client: client.slice(0, 100), scopes: [...new Set(scopes)], expiresAt })
+    .values({ userId, tokenHash: hash(token), client: client.slice(0, 500), scopes: [...new Set(scopes)], expiresAt, grantId: opts.grantId ?? null })
     .returning({ id: s.mcpTokens.id });
   return { token, id: row!.id, expiresAt };
 }
 
-/** Returns who the token belongs to, or null if it is unknown, expired or revoked. */
+/**
+ * Returns who the token belongs to, or null if it is unknown, expired or revoked. A token issued to
+ * an outside app also stops working as soon as the person removes that app in Settings.
+ */
 export async function verifyMcpToken(token: string, now = new Date()): Promise<McpPrincipal | null> {
   if (!token.startsWith(MCP_TOKEN_PREFIX) || token.length > 200) return null;
-  const [row] = await db().select().from(s.mcpTokens).where(eq(s.mcpTokens.tokenHash, hash(token)));
-  if (!row || row.revokedAt || row.expiresAt <= now) return null;
-  const scopes = row.scopes.filter((x): x is McpScope => (MCP_SCOPES as readonly string[]).includes(x));
-  return { tokenId: row.id, userId: row.userId, client: row.client, scopes, expiresAt: row.expiresAt };
+  const [found] = await db()
+    .select({ t: s.mcpTokens, grantRevokedAt: s.oauthGrants.revokedAt, grantLastUsedAt: s.oauthGrants.lastUsedAt, grantScopes: s.oauthGrants.scopes })
+    .from(s.mcpTokens)
+    .leftJoin(s.oauthGrants, eq(s.oauthGrants.id, s.mcpTokens.grantId))
+    .where(eq(s.mcpTokens.tokenHash, hash(token)));
+  if (!found) return null;
+  const row = found.t;
+  if (row.revokedAt || row.expiresAt <= now) return null;
+  if (row.grantId && found.grantRevokedAt) return null;
+  if (row.grantId && (!found.grantLastUsedAt || now.getTime() - found.grantLastUsedAt.getTime() > TOUCH_EVERY_MS)) {
+    await db().update(s.oauthGrants).set({ lastUsedAt: now }).where(eq(s.oauthGrants.id, row.grantId));
+  }
+  // A person can narrow an app's access by approving it again; live tokens follow at once.
+  const scopes = row.scopes.filter(
+    (x): x is McpScope => (MCP_SCOPES as readonly string[]).includes(x) && (!row.grantId || (found.grantScopes ?? []).includes(x)),
+  );
+  return { tokenId: row.id, userId: row.userId, client: row.client, scopes, expiresAt: row.expiresAt, grantId: row.grantId };
 }
 
 export async function revokeMcpToken(id: string, now = new Date()) {

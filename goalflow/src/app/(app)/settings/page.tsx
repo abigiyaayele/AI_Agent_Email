@@ -13,6 +13,9 @@ import {
 } from "@/server/actions/settings";
 import { ScheduleList } from "./schedule-list";
 import { PushToggle } from "@/components/push-toggle";
+import { DisconnectAppButton } from "@/components/settings/connected-apps";
+import { mcpResource } from "@/server/oauth/config";
+import { listConnectedApps } from "@/server/oauth/service";
 
 export const metadata = { title: "Settings" };
 
@@ -32,7 +35,7 @@ function DayChecks({ name, selected }: { name: string; selected: number[] }) {
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
   const { user, prefs } = await requireAuth();
   const { welcome } = await searchParams;
-  const schedules = await listSchedules(user.id);
+  const [schedules, apps] = await Promise.all([listSchedules(user.id), listConnectedApps(user.id)]);
   const zones = Intl.supportedValuesOf("timeZone");
   const f = features();
 
@@ -177,6 +180,40 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </div>
           <SubmitButton>Save settings</SubmitButton>
         </ActionForm>
+      </Card>
+
+      <Card id="connected-apps">
+        <CardHeader
+          title="Connected apps"
+          subtitle="Apps such as Claude that you allowed to read your GoalFlow and suggest changes. They never change anything without your approval."
+        />
+        {apps.length === 0 ? (
+          <p className="text-sm text-muted">No apps are connected.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {apps.map((a) => (
+              <li key={a.grantId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <p className="font-medium break-words">
+                    {a.name} {a.kind === "dcr" ? <Badge tone="warn">self-registered</Badge> : null}
+                  </p>
+                  <p className="text-sm text-muted">
+                    {a.scopes.includes("goalflow.propose") ? "Can read and suggest changes" : "Can read only"} · connected{" "}
+                    {a.connectedAt.toLocaleDateString("en", { timeZone: prefs.timezone, dateStyle: "medium" })} ·{" "}
+                    {a.lastUsedAt
+                      ? `last used ${a.lastUsedAt.toLocaleString("en", { timeZone: prefs.timezone, dateStyle: "medium", timeStyle: "short" })}`
+                      : "not used yet"}
+                  </p>
+                </div>
+                <DisconnectAppButton grantId={a.grantId} name={a.name} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-3 text-sm text-muted">
+          To connect an app, add GoalFlow as a custom connector (MCP server) with this URL, then sign in when the app asks:{" "}
+          <code className="break-all rounded bg-accent-soft px-1">{mcpResource()}</code>
+        </p>
       </Card>
 
       <Card>

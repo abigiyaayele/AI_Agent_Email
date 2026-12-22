@@ -10,7 +10,7 @@ export async function resetDb() {
     await migrate(db(), { migrationsFolder: "./drizzle" });
     migrated = true;
   }
-  await db().execute(sql`truncate table users, rate_limits restart identity cascade`);
+  await db().execute(sql`truncate table users, rate_limits, oauth_clients restart identity cascade`);
 }
 
 let n = 0;

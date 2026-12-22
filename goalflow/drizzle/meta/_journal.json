@@ -43,6 +43,13 @@
       "when": 1797854481384,
       "tag": "0005_ai_planner_coach",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797866798831,
+      "tag": "0006_oauth_connected_apps",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { purgeOAuth } from "@/server/oauth/service";
 import { purgeMcpTokens } from "@/server/services/mcp-tokens";
 import { processDueReminders } from "@/server/services/reminders";
 
@@ -20,6 +21,7 @@ async function handle(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const created = await processDueReminders({ limit: 500 });
   await purgeMcpTokens();
+  await purgeOAuth();
   return NextResponse.json({ ok: true, fired: created.length });
 }
 
