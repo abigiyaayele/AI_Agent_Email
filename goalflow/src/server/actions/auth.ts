@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { safeNext } from "@/lib/safe-next";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
 import { ForgotPasswordSchema, LoginSchema, RegisterSchema, ResetPasswordSchema } from "@/lib/validation/account";
 import { env } from "@/lib/env";
@@ -42,7 +43,7 @@ export async function loginAction(_prev: unknown, fd: FormData): Promise<ActionR
   if (!user) return { ok: false, error: "Email or password is incorrect." };
   await createSession(user.id);
   const next = String(fd.get("next") ?? "");
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+  redirect(safeNext(next));
 }
 
 export async function logoutAction() {

@@ -102,7 +102,12 @@ works as the database: paste its connection string) with **built-in session auth
   rows linked to an `oauth_grants` row and live one hour; refresh tokens rotate on every use and a
   refresh token that comes back later revokes the connection. Settings → Connected apps lists each
   grant with its last use; Remove revokes the grant and every token at once. Apps get exactly the
-  same tools and propose-then-approve rule as the in-app chat.
+  same tools and propose-then-approve rule as the in-app chat. Security review notes: metadata is
+  fetched with a DNS-pinned lookup (the checked address is the connected address); request errors
+  are redirected only to apps with a published metadata document, never to self-registered ones
+  (no open redirect); refresh requires the app's client_id; the sign-in `next` path refuses
+  `//` and backslashes; the approval page is rate limited per person. The issuer and token
+  audience come from `APP_URL`, falling back to Vercel's production domain when it is unset.
 - **AI privacy and limits**: journal and note text reaches the AI (review summaries,
   `get_period_review`) only when the person turns on `ai_share_journal` in Settings. AI chat
   replies are capped per person per day (`AI_DAILY_MESSAGE_LIMIT`, default 50); after that the

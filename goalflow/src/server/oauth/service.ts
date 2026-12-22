@@ -183,14 +183,22 @@ export async function checkAuthorizeRequest(
   }
 
   const state = pick(params, "state");
-  const fail = (error: string, description: string): AuthorizeCheck => ({
-    kind: "error",
-    redirectTo: buildRedirect(redirectUri, {
-      error,
-      error_description: description,
-      state,
-    }),
-  });
+  // Errors go back to the app only when its identity is published at its own https address.
+  // A self-registered app could otherwise use GoalFlow as an open redirector (RFC 9700 4.11.2).
+  const fail = (error: string, description: string): AuthorizeCheck =>
+    client.kind === "cimd"
+      ? {
+          kind: "error",
+          redirectTo: buildRedirect(redirectUri, {
+            error,
+            error_description: description,
+            state,
+          }),
+        }
+      : {
+          kind: "fatal",
+          message: `The app's request was invalid: ${description}`,
+        };
   if (state && state.length > 1000)
     return fail("invalid_request", "state is too long.");
   if (pick(params, "response_type") !== "code")
@@ -506,8 +514,12 @@ export async function refreshAccessToken(
   },
   now = new Date(),
 ): Promise<TokenResponse> {
-  if (!p.refresh_token)
-    throw new OAuthFlowError("invalid_request", "refresh_token is required.");
+  // OAuth 2.1: a public client identifies itself with client_id on every token request.
+  if (!p.refresh_token || !p.client_id)
+    throw new OAuthFlowError(
+      "invalid_request",
+      "refresh_token and client_id are required.",
+    );
   if (
     !p.refresh_token.startsWith(REFRESH_PREFIX) ||
     p.refresh_token.length > 200
@@ -558,7 +570,7 @@ export async function refreshAccessToken(
       .where(eq(s.oauthGrants.id, row.grantId));
     if (!grant || grant.revokedAt)
       return fail("invalid_grant", "This connection was removed.");
-    if (p.client_id && p.client_id !== grant.clientId)
+    if (p.client_id !== grant.clientId)
       return fail(
         "invalid_grant",
         "The refresh token was issued to a different app.",

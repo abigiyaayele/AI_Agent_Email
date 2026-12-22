@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { get as httpsGet } from "node:https";
+import type { LookupFunction } from "node:net";
 import { isIP } from "node:net";
 import { and, eq, lt, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -163,45 +165,91 @@ function isPrivateAddress(ip: string): boolean {
 }
 
 /**
- * Fetch a metadata document without letting the URL point GoalFlow at its own network: the host
- * must resolve only to public addresses, redirects are refused, and size and time are capped.
+ * Resolve a host for the metadata fetch and refuse private addresses. Used as the socket's own
+ * lookup, so the address that is checked is the address that is connected to (no DNS rebinding
+ * between a check and the request).
  */
-const defaultFetcher: DocumentFetcher = async (url) => {
-  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
-  const addresses = isIP(host)
-    ? [{ address: host }]
-    : await lookup(host, { all: true });
-  if (
-    addresses.length === 0 ||
-    addresses.some((a) => isPrivateAddress(a.address))
-  ) {
+export async function publicAddressesFor(
+  host: string,
+): Promise<{ address: string; family: number }[]> {
+  const bare = host.replace(/^\[|\]$/g, "");
+  const found = isIP(bare)
+    ? [{ address: bare, family: isIP(bare) }]
+    : await lookup(bare, { all: true, verbatim: true });
+  if (found.length === 0 || found.some((a) => isPrivateAddress(a.address))) {
     throw new ClientError("The app's address points to a private network.");
   }
-  const res = await fetch(url, {
-    redirect: "error",
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  return found;
+}
+
+const pinnedLookup: LookupFunction = (hostname, options, callback) => {
+  publicAddressesFor(hostname).then(
+    (addrs) => {
+      if ((options as { all?: boolean }).all)
+        (
+          callback as (
+            e: null,
+            a: { address: string; family: number }[],
+          ) => void
+        )(null, addrs);
+      else callback(null, addrs[0]!.address, addrs[0]!.family);
+    },
+    (err: Error) =>
+      callback(
+        Object.assign(err, { code: "EPRIVATE" }) as NodeJS.ErrnoException,
+        "",
+        0,
+      ),
+  );
+};
+
+/**
+ * Fetch a metadata document without letting the URL point GoalFlow at its own network: every
+ * address the host resolves to must be public, redirects are not followed, and size and time are capped.
+ */
+const defaultFetcher: DocumentFetcher = async (url) => {
+  await publicAddressesFor(new URL(url).hostname); // fail fast with a clear message
+  return new Promise<FetchedDocument>((resolve, reject) => {
+    const req = httpsGet(
+      url,
+      {
+        lookup: pinnedLookup,
+        headers: { accept: "application/json" },
+        timeout: FETCH_TIMEOUT_MS,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_DOC_BYTES) {
+            req.destroy(
+              new ClientError("The app's metadata document is too large."),
+            );
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          const cc = res.headers["cache-control"];
+          resolve({
+            status: res.statusCode ?? 0,
+            cacheControl: typeof cc === "string" ? cc : null,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+        res.on("error", reject);
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", (err) =>
+      reject(
+        err.message.includes("private network")
+          ? new ClientError(err.message)
+          : err,
+      ),
+    );
   });
-  const reader = res.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (reader) {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_DOC_BYTES) {
-        await reader.cancel();
-        throw new ClientError("The app's metadata document is too large.");
-      }
-      chunks.push(value);
-    }
-  }
-  return {
-    status: res.status,
-    cacheControl: res.headers.get("cache-control"),
-    body: Buffer.concat(chunks).toString("utf8"),
-  };
 };
 
 let fetcher: DocumentFetcher = defaultFetcher;

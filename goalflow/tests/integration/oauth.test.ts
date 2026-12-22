@@ -6,6 +6,7 @@ import * as s from "@/server/db/schema";
 import { connectMcp } from "@/server/mcp/client";
 import { handleMcpRequest } from "@/server/mcp/server";
 import {
+  publicAddressesFor,
   redirectUriMatches,
   resolveClient,
   setClientDocumentFetcherForTesting,
@@ -252,6 +253,24 @@ describe("authorization request", () => {
       kind: "fatal",
       message: expect.stringContaining("private network"),
     });
+    // A name that resolves to the local machine is refused the same way.
+    for (const id of [
+      "https://localhost/client.json",
+      "https://[::1]/client.json",
+    ]) {
+      expect(
+        await checkAuthorizeRequest(
+          baseParams(pkce().challenge, { client_id: id }),
+        ),
+      ).toMatchObject({ kind: "fatal" });
+    }
+    await expect(publicAddressesFor("10.1.2.3")).rejects.toThrow(
+      /private network/,
+    );
+    await expect(publicAddressesFor("169.254.169.254")).rejects.toThrow(
+      /private network/,
+    );
+    expect(await publicAddressesFor("93.184.215.14")).toHaveLength(1);
   });
 
   it("sends protocol errors back to the app, with state and iss", async () => {
@@ -454,6 +473,20 @@ describe("token endpoint", () => {
     );
   });
 
+  it("requires the app's client_id on refresh and refuses another app's", async () => {
+    const u = await makeUser();
+    const t = (await (await connect(u.id)).res.json()) as TokenResponse;
+    await expect(
+      refreshAccessToken({ refresh_token: t.refresh_token }),
+    ).rejects.toThrow(/client_id/);
+    await expect(
+      refreshAccessToken({
+        refresh_token: t.refresh_token,
+        client_id: LOOPBACK_CLIENT_ID,
+      }),
+    ).rejects.toThrow(/different app/);
+  });
+
   it("rotates refresh tokens and signs the app out when an old one comes back", async () => {
     const u = await makeUser();
     const first = (await (await connect(u.id)).res.json()) as TokenResponse;
@@ -476,7 +509,11 @@ describe("token endpoint", () => {
 
     // Narrowing scopes is allowed; widening is not.
     const narrowed = await refreshAccessToken(
-      { refresh_token: second.refresh_token, scope: "goalflow.read" },
+      {
+        refresh_token: second.refresh_token,
+        client_id: CLIENT_ID,
+        scope: "goalflow.read",
+      },
       new Date(t0.getTime() + 10_000),
     );
     expect(narrowed.scope).toBe("goalflow.read");
@@ -484,6 +521,7 @@ describe("token endpoint", () => {
       refreshAccessToken(
         {
           refresh_token: narrowed.refresh_token,
+          client_id: CLIENT_ID,
           scope: "goalflow.read goalflow.propose",
         },
         new Date(t0.getTime() + 11_000),
@@ -493,7 +531,7 @@ describe("token endpoint", () => {
     // Much later, the first token shows up again: treat it as stolen.
     await expect(
       refreshAccessToken(
-        { refresh_token: first.refresh_token },
+        { refresh_token: first.refresh_token, client_id: CLIENT_ID },
         new Date(t0.getTime() + 10 * 60_000),
       ),
     ).rejects.toThrow();
@@ -503,6 +541,28 @@ describe("token endpoint", () => {
 });
 
 describe("dynamic registration", () => {
+  it("shows request errors on GoalFlow instead of redirecting to a self-registered app", async () => {
+    const res = await registrationEndpoint(
+      new Request("http://x/oauth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Redirector",
+          redirect_uris: ["https://phish.example.net/landing"],
+        }),
+      }),
+    );
+    const { client_id } = (await res.json()) as { client_id: string };
+    const check = await checkAuthorizeRequest(
+      baseParams("", {
+        client_id,
+        redirect_uri: "https://phish.example.net/landing",
+        code_challenge_method: "plain",
+      }),
+    );
+    expect(check.kind).toBe("fatal");
+  });
+
   it("registers a public client and lets it connect", async () => {
     const res = await registrationEndpoint(
       new Request("http://x/oauth/register", {
@@ -567,7 +627,10 @@ describe("connected apps", () => {
     expect(await disconnectApp(a.id, app!.grantId)).toBe(true);
     expect((await mcpCall(tokens.access_token)).status).toBe(401);
     await expect(
-      refreshAccessToken({ refresh_token: tokens.refresh_token }),
+      refreshAccessToken({
+        refresh_token: tokens.refresh_token,
+        client_id: CLIENT_ID,
+      }),
     ).rejects.toThrow();
     expect(await listConnectedApps(a.id)).toEqual([]);
     const events = await db()

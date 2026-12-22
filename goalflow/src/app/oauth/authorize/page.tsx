@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Badge, Card, buttonClass } from "@/components/ui";
+import { rateLimit } from "@/server/auth/rate-limit";
 import { getAuth } from "@/server/auth/session";
 import { redirectLabel } from "@/server/oauth/clients";
 import {
@@ -51,6 +52,21 @@ export default async function AuthorizePage({
     redirect(`/login?next=${encodeURIComponent(back)}`);
   }
 
+  // Looking up an app can mean fetching its metadata from the web; keep that bounded per person.
+  if (!(await rateLimit(`oauth:authorize:${auth.user.id}`, 60, 3600))) {
+    return (
+      <Shell>
+        <Card>
+          <h1 className="mb-2 text-lg font-semibold">
+            Too many connection attempts
+          </h1>
+          <p className="text-sm">
+            Please wait a while and try connecting the app again.
+          </p>
+        </Card>
+      </Shell>
+    );
+  }
   const check = await checkAuthorizeRequest(params);
   if (check.kind === "error") redirect(check.redirectTo);
   if (check.kind === "fatal") {
