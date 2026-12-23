@@ -13,6 +13,7 @@ import {
   CircleCheckBig,
   Clock,
   Flame,
+  Heart,
   HeartHandshake,
   LayoutDashboard,
   Lightbulb,
@@ -69,6 +70,7 @@ export const TOGETHER_GROUP: NavGroup = {
   icon: Users,
   items: [
     { href: "/together", label: "Shared Goals", icon: HeartHandshake },
+    { href: "/together/couple", label: "Us", icon: Heart },
     { href: "/together/new", label: "New Goal", icon: Plus },
     { href: "/together/invitations", label: "Invitations", icon: Mail },
   ],

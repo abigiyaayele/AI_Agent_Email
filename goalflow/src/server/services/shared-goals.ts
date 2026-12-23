@@ -11,6 +11,7 @@ import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { deliverNotification } from "@/server/notifications/deliver";
 import { emailProvider } from "@/server/notifications/email";
+import { recordActivity, removeActivity } from "./activity-log";
 import { audit } from "./audit";
 import { snapshotGoal } from "./goals";
 
@@ -223,6 +224,11 @@ export async function updateSharedGoal(userId: string, goalId: string, input: Sh
       .where(and(eq(s.goals.id, goalId), eq(s.goals.version, version)))
       .returning();
     if (!g) throw new SharedGoalError("Someone else changed this goal while you were editing. Reload to see their changes, then try again.", undefined, "conflict");
+    if (g.status === "completed" && goal.status !== "completed") {
+      await recordActivity(tx, { goalId, actorId: userId, kind: "goal_completed", subjectId: goalId, payload: { title: g.title } });
+    } else if (g.status !== "completed" && goal.status === "completed") {
+      await removeActivity(tx, { subjectId: goalId, actorId: userId, kind: "goal_completed" });
+    }
     await audit(tx, userId, "goal", goalId, "goal.updated", { shared: true });
     return g;
   });
@@ -242,7 +248,13 @@ export async function recordSharedProgress(userId: string, goalId: string, value
     const { goal } = await requireGoalAccess(tx, userId, goalId, "record_progress", { lock: true });
     if (goal.metricType !== "numeric") throw new SharedGoalError("This goal's progress comes from its milestones or tasks, not a measured value.");
     const [g] = await tx.update(s.goals).set({ currentValue: value }).where(eq(s.goals.id, goalId)).returning();
-    await snapshotGoal(tx, userId, goalId, "manual", note || null);
+    const snap = await snapshotGoal(tx, userId, goalId, "manual", note || null);
+    await recordActivity(tx, {
+      goalId,
+      actorId: userId,
+      kind: "progress_updated",
+      payload: { from: goal.currentValue, to: value, unit: goal.unit, note: note || null, pct: snap?.progressPct ?? null },
+    });
     await audit(tx, userId, "goal", goalId, "goal.progress", { from: goal.currentValue, to: value });
     return g!;
   });
@@ -269,8 +281,14 @@ export async function toggleSharedMilestone(userId: string, milestoneId: string,
   await db().transaction(async (tx) => {
     const m = await milestoneGoal(tx, milestoneId);
     await requireGoalAccess(tx, userId, m.goalId, "record_progress", { lock: true });
+    const [before] = await tx.select({ completedAt: s.goalMilestones.completedAt }).from(s.goalMilestones).where(eq(s.goalMilestones.id, milestoneId));
     await tx.update(s.goalMilestones).set({ completedAt: done ? new Date() : null }).where(eq(s.goalMilestones.id, milestoneId));
     await snapshotGoal(tx, userId, m.goalId, "auto", `${done ? "Completed" : "Reopened"} milestone: ${m.title}`);
+    if (done && !before?.completedAt) {
+      await recordActivity(tx, { goalId: m.goalId, actorId: userId, kind: "milestone_reached", subjectId: milestoneId, payload: { title: m.title } });
+    } else if (!done && before?.completedAt) {
+      await tx.delete(s.goalActivities).where(and(eq(s.goalActivities.subjectId, milestoneId), eq(s.goalActivities.kind, "milestone_reached")));
+    }
   });
 }
 
@@ -493,6 +511,7 @@ export async function acceptInvite(userId: string, ref: { token: string } | { in
         set: { role: inv.role, status: "active", leftAt: null, joinedAt: new Date(), invitedBy: inv.invitedBy },
       });
     await markUsed();
+    await recordActivity(tx, { goalId: goal.id, actorId: userId, kind: "participant_joined", payload: { role: inv.role } });
     await audit(tx, userId, "goal", goal.id, "goal.joined", { inviteId: inv.id, role: inv.role });
     return { goalId: goal.id, joined: true, goal, user, inv };
   });
@@ -591,6 +610,7 @@ export async function removeParticipant(actorId: string, goalId: string, targetU
     if (!target) throw new SharedGoalError("That person isn't part of this goal.", undefined, "not_found");
     if (!canRemove(role, target.role)) throw new SharedGoalError("Your role in this goal doesn't allow removing this person.", undefined, "forbidden");
     await tx.update(s.goalParticipants).set({ status: "removed", leftAt: new Date() }).where(eq(s.goalParticipants.id, target.id));
+    await recordActivity(tx, { goalId, actorId: targetUserId, kind: "participant_left", payload: { removed: true } });
     await audit(tx, actorId, "goal", goalId, "goal.participant_removed", { userId: targetUserId });
   });
 }
@@ -608,6 +628,7 @@ export async function leaveGoal(userId: string, goalId: string) {
       .update(s.goalParticipants)
       .set({ status: "left", leftAt: new Date() })
       .where(and(eq(s.goalParticipants.goalId, goalId), eq(s.goalParticipants.userId, userId)));
+    await recordActivity(tx, { goalId, actorId: userId, kind: "participant_left", payload: {} });
     await audit(tx, userId, "goal", goalId, "goal.left");
   });
 }

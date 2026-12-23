@@ -7,8 +7,10 @@ import {
   GOAL_KINDS,
   GOAL_STATUSES,
   GOAL_VISIBILITIES,
+  COMMENT_MAX,
   JOINT_MODES,
   MAX_PARTICIPANTS,
+  REACTION_EMOJIS,
   PRIORITIES,
 } from "@/lib/constants";
 import { REPEAT_OPTIONS } from "@/lib/domain/shared-goals";
@@ -136,3 +138,12 @@ export const BoardQuerySchema = z.object({
   view: z.enum(["day", "week"]).catch("day"),
   date: isoDate.optional().catch(undefined),
 });
+
+// ---------------------------------------------------------------- collaboration
+
+export const CommentSchema = z.object({
+  body: trimmed(COMMENT_MAX + 1)
+    .min(1, "Write something first")
+    .max(COMMENT_MAX, `Keep it under ${COMMENT_MAX} characters`),
+});
+export const ReactionSchema = z.enum(REACTION_EMOJIS);

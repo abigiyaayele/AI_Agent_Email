@@ -5,7 +5,16 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
 import { MilestoneSchema, ProgressUpdateSchema } from "@/lib/validation/goal";
-import { InviteLinkSchema, InviteSchema, SharedGoalSettingsSchema, SharedTaskEditSchema, SharedTaskSchema, TogetherGoalSchema } from "@/lib/validation/shared-goal";
+import {
+  CommentSchema,
+  InviteLinkSchema,
+  InviteSchema,
+  ReactionSchema,
+  SharedGoalSettingsSchema,
+  SharedTaskEditSchema,
+  SharedTaskSchema,
+  TogetherGoalSchema,
+} from "@/lib/validation/shared-goal";
 import { requireAuth } from "@/server/auth/session";
 import {
   acceptInvite,
@@ -29,6 +38,7 @@ import {
   updateSharedGoal,
   type SentInvite,
 } from "@/server/services/shared-goals";
+import { deleteComment, getFeed, postComment, toggleReaction, type FeedEntry } from "@/server/services/collaboration";
 import { createSharedTask, deleteSharedTask, reassignSharedTask, setSharedTaskDone, updateSharedTask } from "@/server/services/shared-tasks";
 
 const id = z.string().uuid();
@@ -329,4 +339,59 @@ export async function setSharedTaskDoneAction(taskId: string, goalId: string, do
   }
   refreshTasks(goalId);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- activity, comments and reactions
+
+/** Post to the goal's feed (a cheer when `cheer` is set), or comment on one update with `activityId`. */
+export async function postCommentAction(goalId: string, activityId: string | null, cheer: boolean, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = CommentSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await postComment(user.id, id.parse(goalId), { body: parsed.data.body, activityId: activityId ? id.parse(activityId) : null, isCheer: Boolean(cheer) });
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  revalidatePath("/together/couple");
+  return { ok: true, message: cheer ? "Cheer sent!" : undefined };
+}
+
+export async function deleteCommentAction(commentId: string, goalId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await deleteComment(user.id, id.parse(commentId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true };
+}
+
+export async function toggleReactionAction(activityId: string, goalId: string, emoji: string): Promise<ActionResult<{ on: boolean }>> {
+  const { user } = await requireAuth();
+  const e = ReactionSchema.safeParse(emoji);
+  if (!e.success) return { ok: false, error: "That reaction isn't available." };
+  try {
+    const on = await toggleReaction(user.id, id.parse(activityId), e.data);
+    refresh(goalId);
+    revalidatePath("/together/couple");
+    return { ok: true, data: { on } };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The next page of a goal's feed, for "Show older". */
+export async function loadOlderFeedAction(goalId: string, before: string): Promise<ActionResult<{ entries: FeedEntry[]; nextBefore: string | null }>> {
+  const { user } = await requireAuth();
+  const at = z.string().datetime().safeParse(before);
+  if (!at.success) return { ok: false, error: "Couldn't load older updates." };
+  try {
+    const f = await getFeed(user.id, id.parse(goalId), { before: new Date(at.data) });
+    return { ok: true, data: { entries: f.entries, nextBefore: f.nextBefore?.toISOString() ?? null } };
+  } catch (err) {
+    return fail(err);
+  }
 }

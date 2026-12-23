@@ -7,6 +7,7 @@ import { canAssign, canManageTask, completionPct, jointState, repeatRule, weekOf
 import type { SharedTaskEditInput, SharedTaskInput } from "@/lib/validation/shared-goal";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
+import { recordActivity } from "./activity-log";
 import { audit } from "./audit";
 import { notify, requireGoalAccess, SharedGoalError } from "./shared-goals";
 import { materializeRecurring, setTaskStatus, TaskError } from "./tasks";
@@ -143,6 +144,13 @@ export async function createSharedTask(actorId: string, actorPrefs: s.Preference
         repeat: input.repeat,
       });
     }
+    await recordActivity(tx, {
+      goalId,
+      actorId,
+      kind: "task_added",
+      subjectId: created[0]!.id,
+      payload: { title: input.title, assignees: assignees, joint: jointMode, repeat: input.repeat },
+    });
     return { goal, created, actorName: await userName(tx, actorId) };
   });
 

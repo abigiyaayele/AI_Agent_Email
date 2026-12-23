@@ -8,6 +8,7 @@ import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { assistantBrief } from "@/server/services/assistant";
 import { getGoalDetail, loadGoalForest } from "@/server/services/goals";
+import { listSharedGoals } from "@/server/services/shared-goals";
 import { listHabits, type HabitSummary } from "@/server/services/habits";
 import { periodReview } from "@/server/services/reviews";
 import { createSuggestion, ProposedTaskSchema, type ProposedTask } from "@/server/services/suggestions";
@@ -196,6 +197,37 @@ export async function listGoalsTool(ctx: ToolContext, input: z.infer<typeof List
         expectedPct: Math.round(g.expected),
         pace: g.pace,
       })),
+  };
+}
+
+/**
+ * Shared and couple goals the person takes part in: titles and overall progress only. Other
+ * people's tasks, comments and contributions are never returned, because they didn't approve this
+ * app; the person's own tasks in these goals come through list_tasks and get_today.
+ */
+export async function listSharedGoalsTool(ctx: ToolContext) {
+  const today = todayIn(ctx.prefs.timezone, ctx.now);
+  const cards = await listSharedGoals(ctx.userId, today, ctx.now ?? new Date());
+  return {
+    today,
+    goals: cards.slice(0, 100).map((c) => {
+      const me = c.people.find((p) => p.userId === ctx.userId);
+      return {
+        id: c.goal.id,
+        title: c.goal.title,
+        kind: c.goal.kind,
+        myRole: c.role,
+        status: c.goal.status,
+        start: c.goal.startDate,
+        target: c.goal.targetDate,
+        progressPct: Math.round(c.progress.pct),
+        expectedPct: Math.round(c.expected),
+        pace: c.pace,
+        people: c.people.length,
+        myOpenTasks: me?.open ?? 0,
+        myDoneTasks: me?.done ?? 0,
+      };
+    }),
   };
 }
 

@@ -211,7 +211,8 @@ export async function snapshotGoal(ex: Executor, userId: string, goalId: string,
     const forest = await loadGoalForest(userId, todayIn("UTC"), ex);
     pct = forest.goals.find((x) => x.id === goalId)?.progress.pct ?? 0;
   }
-  await ex.insert(s.progressSnapshots).values({ userId, goalId, value: g.metricType === "numeric" ? g.currentValue : null, progressPct: pct, source, note });
+  const [snap] = await ex.insert(s.progressSnapshots).values({ userId, goalId, value: g.metricType === "numeric" ? g.currentValue : null, progressPct: pct, source, note }).returning();
+  return snap;
 }
 
 // ---- milestones
