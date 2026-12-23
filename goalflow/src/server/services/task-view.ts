@@ -9,7 +9,7 @@ import type { SessionRow } from "@/components/tasks/task-detail-client";
 import { elapsedMinutes } from "@/lib/domain/timer";
 
 /** Shape a task row for client list components (dates pre-formatted in the user's zone). */
-export function toTaskItem(row: { task: s.Task; goalTitle: string | null }, tz: string, now = new Date()): TaskItem {
+export function toTaskItem(row: { task: s.Task; goalTitle: string | null; tags?: string[] }, tz: string, now = new Date()): TaskItem {
   const t = row.task;
   let when: string | null = null;
   if (t.scheduledStart) {
@@ -30,6 +30,7 @@ export function toTaskItem(row: { task: s.Task; goalTitle: string | null }, tz: 
     actualMinutes: t.actualMinutes,
     carryOverCount: t.carryOverCount,
     recurring: Boolean(t.recurringRuleId || t.recurrenceParentId),
+    tags: row.tags ?? [],
   };
 }
 

@@ -20,21 +20,25 @@ import { goalOptions, toSessionRow, toTaskItem } from "@/server/services/task-vi
 import { getTask } from "@/server/services/tasks";
 import { listNotes, snippet } from "@/server/services/notes";
 import { LinkedNotes } from "@/components/notes/linked-notes";
+import { DuplicateTaskButton, SaveAsTemplateButton } from "@/components/tasks/task-extras";
+import { TagChips } from "@/components/tasks/task-list";
 
 export const metadata = { title: "Task" };
 
 function describeHistory(action: string, data: Record<string, unknown>) {
   switch (action) {
     case "task.created":
-      return "Created";
+      return data.duplicateOf ? "Created as a copy" : data.template ? `Created from template “${String(data.template)}”` : "Created";
     case "task.status":
       return `Status ${String(data.from).replace("_", " ")} → ${String(data.to).replace("_", " ")}`;
     case "task.rescheduled":
       return "Rescheduled";
     case "task.carried_over":
       return `Carried over to ${String(data.toDate)}`;
-    case "task.updated":
-      return `Edited ${Object.keys(data).join(", ")}`;
+    case "task.updated": {
+      const fields = Object.keys(data).filter((k) => k !== "bulk");
+      return `Edited ${fields.join(", ")}${data.bulk ? " (bulk edit)" : ""}`;
+    }
     default:
       return action;
   }
@@ -85,11 +89,14 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             ) : null}
             {d.rule ? <Badge tone="info">{describeRule(d.rule)}</Badge> : null}
             {t.carryOverCount ? <Badge>carried over {t.carryOverCount}×</Badge> : null}
+            <TagChips tags={d.tags} />
           </span>
         }
         actions={
           <>
             {t.status !== "done" ? <StartTimerButton taskId={t.id} withLabel /> : null}
+            <DuplicateTaskButton id={t.id} />
+            <SaveAsTemplateButton id={t.id} title={t.title} />
             <DeleteTask id={t.id} title={t.title} />
           </>
         }
@@ -131,6 +138,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
               recurrenceInterval: String(d.rule?.interval ?? 1),
               recurrenceDays: d.rule?.byWeekday ?? [],
               recurrenceUntil: d.rule?.untilDate ?? "",
+              tags: d.tags.join(", "),
             }}
           />
         </Card>

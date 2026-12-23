@@ -691,6 +691,42 @@ export const noteTags = pgTable(
   (t) => [primaryKey({ columns: [t.noteId, t.tagId] })],
 );
 
+/** Tags on tasks. Shares the per-user `tags` vocabulary with notes. */
+export const taskTags = pgTable(
+  "task_tags",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.tagId] }), index("task_tags_tag_idx").on(t.tagId)],
+);
+
+/** A reusable starting point for new tasks: the fields worth repeating, plus tags and a checklist. */
+export const taskTemplates = pgTable(
+  "task_templates",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    priority: priority("priority").notNull().default("medium"),
+    estimatedMinutes: integer("estimated_minutes"),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    checklist: text("checklist").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("task_templates_user_name_idx").on(t.userId, t.name)],
+);
+
 // ---------------------------------------------------------------- habits
 
 export const habits = pgTable(
@@ -1010,6 +1046,7 @@ export type GoalParticipant = typeof goalParticipants.$inferSelect;
 export type GoalInvitation = typeof goalInvitations.$inferSelect;
 export type Milestone = typeof goalMilestones.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
+export type TaskTemplate = typeof taskTemplates.$inferSelect;
 export type WorkSession = typeof workSessions.$inferSelect;
 export type Reminder = typeof reminders.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
