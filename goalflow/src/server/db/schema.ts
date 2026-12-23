@@ -43,6 +43,8 @@ import {
   SUGGESTION_KINDS,
   SUGGESTION_STATUSES,
   TASK_STATUSES,
+  ACTIVITY_KINDS,
+  REACTION_EMOJIS,
   type JointMode,
 } from "@/lib/constants";
 
@@ -364,6 +366,62 @@ export const goalInvitations = pgTable(
     index("goal_invitations_user_idx").on(t.inviteeUserId, t.status),
     index("goal_invitations_email_idx").on(t.inviteeEmail, t.status),
   ],
+);
+
+// ---------------------------------------------------------------- shared goal activity
+
+/** What happened in a shared goal, written in the same transaction as the change itself. */
+export const goalActivities = pgTable(
+  "goal_activities",
+  {
+    id: id(),
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    /** Null once the person deletes their account; the history stays. */
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ACTIVITY_KINDS }).notNull(),
+    /** The task or milestone it is about, when there is one (no foreign key: history outlives it). */
+    subjectId: uuid("subject_id"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index("goal_activities_goal_idx").on(t.goalId, t.createdAt), index("goal_activities_subject_idx").on(t.subjectId, t.actorId, t.kind)],
+);
+
+/** Comments on an activity, or (without one) posts and cheers on the goal's feed. */
+export const goalComments = pgTable(
+  "goal_comments",
+  {
+    id: id(),
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    activityId: uuid("activity_id").references(() => goalActivities.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    /** A quick word of encouragement, shown with a little more celebration. */
+    isCheer: boolean("is_cheer").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("goal_comments_goal_idx").on(t.goalId, t.createdAt), index("goal_comments_activity_idx").on(t.activityId)],
+);
+
+export const goalReactions = pgTable(
+  "goal_reactions",
+  {
+    activityId: uuid("activity_id")
+      .notNull()
+      .references(() => goalActivities.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    emoji: text("emoji", { enum: REACTION_EMOJIS }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.activityId, t.userId, t.emoji] })],
 );
 
 // ---------------------------------------------------------------- tasks
@@ -1073,3 +1131,5 @@ export type AiConversation = typeof aiConversations.$inferSelect;
 export type AiMessage = typeof aiMessages.$inferSelect;
 export type OauthClient = typeof oauthClients.$inferSelect;
 export type OauthGrant = typeof oauthGrants.$inferSelect;
+export type GoalActivity = typeof goalActivities.$inferSelect;
+export type GoalComment = typeof goalComments.$inferSelect;

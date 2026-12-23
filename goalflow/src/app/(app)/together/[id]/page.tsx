@@ -31,12 +31,14 @@ import { requireAuth } from "@/server/auth/session";
 import { recordSharedProgressAction, updateSharedGoalAction } from "@/server/actions/together";
 import { getSharedGoalDetail, SharedGoalError, type SharedGoalDetail } from "@/server/services/shared-goals";
 import { getSharedBoard } from "@/server/services/shared-tasks";
+import { getContributions, getFeed } from "@/server/services/collaboration";
+import { ActivityTab } from "@/components/together/activity-tab";
 import { TasksTab } from "@/components/together/tasks-tab";
 import { BoardQuerySchema } from "@/lib/validation/shared-goal";
 
 export const metadata = { title: "Shared goal" };
 
-type Tab = "overview" | "tasks" | "people" | "settings";
+type Tab = "overview" | "tasks" | "activity" | "people" | "settings";
 
 export default async function SharedGoalPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; joined?: string; invite?: string; view?: string; date?: string; add?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -51,13 +53,20 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
   }
   const g = d.goal;
   const manage = can(d.role, "edit_settings");
-  const tab: Tab = sp.tab === "people" ? "people" : sp.tab === "tasks" ? "tasks" : sp.tab === "settings" && manage ? "settings" : "overview";
+  const tab: Tab =
+    sp.tab === "people" ? "people" : sp.tab === "tasks" ? "tasks" : sp.tab === "activity" ? "activity" : sp.tab === "settings" && manage ? "settings" : "overview";
   const today = todayIn(tz);
   const q = BoardQuerySchema.parse({ view: sp.view, date: sp.date });
   const board = tab === "tasks" ? await getSharedBoard(user.id, g.id, { view: q.view, date: q.date ?? today, tz, weekStartsOn: prefs.weekStartsOn }) : null;
+  const now = new Date();
+  const [feed, contributions] =
+    tab === "activity"
+      ? await Promise.all([getFeed(user.id, g.id), getContributions(user.id, g.id, { today, tz, weekStartsOn: prefs.weekStartsOn })])
+      : [null, null];
   const tabs: [Tab, string][] = [
     ["overview", "Overview"],
     ["tasks", "Tasks"],
+    ["activity", "Activity"],
     ["people", `People (${d.people.length})`],
     ...(manage ? ([["settings", "Settings"]] as [Tab, string][]) : []),
   ];
@@ -102,14 +111,14 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
         </p>
       ) : null}
 
-      <div role="tablist" aria-label="Goal sections" className="flex gap-1 border-b border-border">
+      <div role="tablist" aria-label="Goal sections" className="-mx-1 flex gap-1 overflow-x-auto border-b border-border px-1">
         {tabs.map(([key, label]) => (
           <Link
             key={key}
             role="tab"
             aria-selected={tab === key}
             href={key === "overview" ? `/together/${g.id}` : `/together/${g.id}?tab=${key}`}
-            className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-accent font-medium text-accent" : "border-transparent text-muted hover:text-fg")}
+            className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-accent font-medium text-accent" : "border-transparent text-muted hover:text-fg")}
           >
             {label}
           </Link>
@@ -119,6 +128,7 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
       <div role="tabpanel">
         {tab === "overview" ? <Overview d={d} tz={tz} me={user.id} /> : null}
         {board ? <TasksTab b={board} me={user.id} today={today} openAdd={Boolean(sp.add)} /> : null}
+        {feed && contributions ? <ActivityTab goalId={g.id} kind={g.kind} me={user.id} tz={tz} now={now} feed={feed} contributions={contributions} /> : null}
         {tab === "people" ? <People d={d} me={user.id} tz={tz} showInvite={Boolean(sp.invite)} /> : null}
         {tab === "settings" ? <SettingsTab d={d} /> : null}
       </div>
@@ -227,7 +237,14 @@ function Overview({ d, tz, me }: { d: SharedGoalDetail; tz: string; me: string }
           </Card>
         ) : null}
         <Card>
-          <CardHeader title="Recent updates" />
+          <CardHeader
+            title="Recent updates"
+            action={
+              <Link href={`/together/${g.id}?tab=activity`} className="text-sm text-accent hover:underline">
+                See all
+              </Link>
+            }
+          />
           {recent.length ? (
             <ul className="space-y-2 text-sm">
               {recent.map((x) => (

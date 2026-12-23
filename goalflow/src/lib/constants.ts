@@ -56,6 +56,31 @@ export const GOAL_VISIBILITY_LABEL: Record<GoalVisibility, string> = {
 };
 
 export const INVITE_KINDS = ["direct", "link"] as const;
+/** Things that show up in a shared goal's activity feed. */
+export const ACTIVITY_KINDS = [
+  "task_added",
+  "task_completed",
+  "milestone_reached",
+  "progress_updated",
+  "participant_joined",
+  "participant_left",
+  "goal_completed",
+] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+
+/** The fixed set of reactions (kept small so the feed stays light). */
+export const REACTION_EMOJIS = ["👏", "❤️", "🔥", "🎉", "💪", "🙌"] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+export const REACTION_LABEL: Record<ReactionEmoji, string> = {
+  "👏": "Applause",
+  "❤️": "Love",
+  "🔥": "On fire",
+  "🎉": "Celebrate",
+  "💪": "Strong",
+  "🙌": "High five",
+};
+export const COMMENT_MAX = 1000;
+
 export const INVITE_STATUSES = ["pending", "accepted", "declined", "revoked"] as const;
 export type InviteStatus = (typeof INVITE_STATUSES)[number];
 

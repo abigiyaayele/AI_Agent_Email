@@ -83,6 +83,35 @@ test("create a couples goal, invite a partner, and they join and update progress
   const axeWeek = await new AxeBuilder({ page }).analyze();
   expect(axeWeek.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
   await expectNoHorizontalScroll(page);
+
+  // Activity: react to the partner's finished task, comment, and send a cheer.
+  await page.getByRole("tab", { name: "Activity" }).click();
+  const done = page.getByRole("article").filter({ hasText: "finished “Open a joint savings account”" });
+  await expect(done).toBeVisible();
+  await done.getByRole("button", { name: "Add a reaction" }).click();
+  await done.getByRole("button", { name: "Celebrate" }).click();
+  await expect(done.getByRole("button", { name: /Celebrate: 1, including you/ })).toBeVisible();
+  await done.getByRole("button", { name: "Comment" }).click();
+  await done.getByLabel("Your comment").fill("Thank you!");
+  await done.getByRole("button", { name: "Send" }).click();
+  await expect(done.getByText("Thank you!")).toBeVisible();
+  await page.getByRole("button", { name: "So proud of us ❤️" }).click();
+  await expect(page.getByText("Cheer sent!")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Contributions" })).toBeVisible();
+  const axeActivity = await new AxeBuilder({ page }).analyze();
+  expect(axeActivity.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
+  await expectNoHorizontalScroll(page);
+
+  // The partner sees it all on the couples page.
+  // Goal tiles fade in; check contrast on the settled page.
+  await partner.emulateMedia({ reducedMotion: "reduce" });
+  await partner.goto("/together/couple");
+  await expect(partner.getByRole("heading", { name: "Your day" })).toBeVisible();
+  await expect(partner.getByText(title).first()).toBeVisible();
+  await expect(partner.getByText(/finished “Open a joint savings account”/)).toBeVisible();
+  const axeCouple = await new AxeBuilder({ page: partner }).analyze();
+  expect(axeCouple.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
+  await expectNoHorizontalScroll(partner);
   await partnerCtx.close();
 });
 

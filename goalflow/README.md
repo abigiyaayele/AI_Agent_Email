@@ -44,7 +44,9 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
   with friends and family, invitations by email or by link (with the device share sheet), owner,
   admin and member roles, everyone's part of the progress, and milestones anyone can tick off.
   Shared tasks: give tasks to each other, joint tasks ("each of us" or "one of us"), repeating
-  daily or weekly tasks, and day and week views of who did what.
+  daily or weekly tasks, and day and week views of who did what. An activity feed with comments,
+  quick cheers and reactions, each person's contributions with streaks and a weekly chart, and an
+  "Us" page that shows you and your partner side by side.
 - **Tasks:** statuses, priorities, dependencies, recurrence, estimates; list, board, calendar
   (day/week/month with drag and drop) and timeline views. Overlaps are blocked unless you choose
   "Schedule anyway". Unfinished work is carried over with its history, never deleted.

@@ -83,6 +83,7 @@ function buildServer(p: Principal) {
   read("get_task", "One task with its checklist, subtasks and dependencies. Private notes are not included.", t.IdInput, t.getTaskTool);
   read("list_habits", "Active habits with streaks, this week's progress and 30-day consistency.", t.NoInput, (c) => t.listHabitsTool(c));
   read("list_goals", "Goals with progress, expected progress and pace. Use the ids with get_goal or propose_tasks.", t.ListGoalsInput, t.listGoalsTool);
+  read("list_shared_goals", "Shared and couple goals the person takes part in, with overall progress, pace and their own task counts. Other people's details are not included.", t.NoInput, (c) => t.listSharedGoalsTool(c));
   read("get_goal", "One goal with its parents, children, milestones, tasks and remaining effort.", t.IdInput, t.getGoalTool);
   read("get_calendar", "Workload per day (capacity, planned, overload) and the tasks on each day, for up to 31 days.", t.CalendarInput, t.getCalendarTool);
   read("get_period_review", "Completion, focus time and goal progress for a day, week, month, quarter, half or year, plus the previous period. Journal text is included only if the person allowed it in Settings.", t.ReviewInput, t.getPeriodReviewTool);

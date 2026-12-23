@@ -4,7 +4,7 @@
  * to show. It also creates a demo partner and two friends with a couples goal and a friends' reading challenge, so the
  * Together screens (shared tasks, daily and weekly views) have something to show. Refuses to run against NODE_ENV=production unless SEED_FORCE=1.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { addDays, localToInstant, periodContaining, todayIn } from "../src/lib/domain/periods";
 import { TaskSchema } from "../src/lib/validation/task";
 import { closeDb, db } from "../src/server/db/client";
@@ -17,6 +17,7 @@ import { createTask, materializeRecurring, setTaskStatus } from "../src/server/s
 import { saveManualSession } from "../src/server/services/timer";
 import { SharedTaskSchema, TogetherGoalSchema } from "../src/lib/validation/shared-goal";
 import { acceptInvite, createTogetherGoal, recordSharedProgress } from "../src/server/services/shared-goals";
+import { postComment, toggleReaction } from "../src/server/services/collaboration";
 import { createSharedTask, setSharedTaskDone } from "../src/server/services/shared-tasks";
 
 const EMAIL = process.env.SEED_EMAIL ?? "demo@goalflow.local";
@@ -171,6 +172,17 @@ async function seedTogether(userId: string, prefs: s.Preferences, today: string)
       await setSharedTaskDone(t.userId, t.userId === sam.id ? sam.prefs : prefs, t.id, true);
     }
   }
+
+  // A little back-and-forth on the couple's feed.
+  const [savings] = await db()
+    .select()
+    .from(s.goalActivities)
+    .where(and(eq(s.goalActivities.goalId, H), eq(s.goalActivities.kind, "progress_updated"), eq(s.goalActivities.actorId, sam.id)));
+  if (savings) {
+    await toggleReaction(userId, savings.id, "🎉");
+    await postComment(userId, H, { body: "Selling the bike was genius!", activityId: savings.id, isCheer: false });
+  }
+  await postComment(sam.id, H, { body: "Proud of us ❤️", activityId: null, isCheer: true });
 
   // Friends: a reading challenge.
   const books = await createTogetherGoal(

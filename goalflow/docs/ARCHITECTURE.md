@@ -73,7 +73,7 @@ works as the database: paste its connection string) with **built-in session auth
   `mcp_tokens` (SHA-256 hash, expiry, revocation, scopes `goalflow.read` / `goalflow.propose`) on
   every call; tools run as the token's owner only. Read tools: `get_today`, `list_tasks`,
   `get_task`, `list_habits`, `list_goals`, `get_goal`, `get_calendar`, `get_period_review`,
-  `list_suggestions`, `get_assistant_brief`. The only "write" tool, `propose_tasks`, saves a
+  `list_suggestions`, `get_assistant_brief`, `list_shared_goals`. The only "write" tool, `propose_tasks`, saves a
   pending `tasks` suggestion with overlap warnings and creates nothing. Task notes, note bodies
   and journal text are never returned. The chat page (`/chat`) issues a 5-minute token per reply,
   connects an MCP client to the same gate and handler (dispatched in-process, so previews work),
@@ -150,6 +150,20 @@ works as the database: paste its connection string) with **built-in session auth
   person and respect the goal's visibility: with private task names, members see their own and
   joint tasks, but totals still count everyone. Only the person doing a task can tick it off; the
   doer, the assigner, or an owner or admin can edit, move or delete it.
+- **Collaboration** (`src/server/services/collaboration.ts`, `activity-log.ts`, the goal's Activity
+  tab and `/together/couple`, migration `0013_collaboration.sql`): `goal_activities` records what
+  happens in a shared goal (tasks added and finished, progress, milestones, joins, leaving, goal
+  completed) in the same transaction as the change; `activity-log.ts` has no service imports so
+  any service can call it, and undoing a change (reopening a task, unticking a milestone) deletes
+  its event instead of adding noise. `goal_comments` are comments on an event or, without one,
+  posts and cheers on the feed (max 1,000 characters, 60 an hour per person); `goal_reactions` use a
+  fixed set of six emoji. Comments notify the event's person; posts and cheers notify everyone else
+  in the goal; reactions notify once per person and emoji. Contributions credit each finished task
+  to whoever did it (`completed_by` for joint "one of us" tasks) and sum progress added from the
+  feed's events. The couples page shows the other person in your couple goals (one partner per
+  person, so no separate partnership table). With private task names, members see "finished a task"
+  for other people's tasks in the feed too. MCP gains a read-only `list_shared_goals` tool that
+  returns titles and overall progress only.
 
 ## Data model
 

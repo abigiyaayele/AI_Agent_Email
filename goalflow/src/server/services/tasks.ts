@@ -9,6 +9,7 @@ import type { BulkTaskInput, QuickTaskSchema, TaskInput } from "@/lib/validation
 import type { z } from "zod";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
+import { taskStatusActivity } from "./activity-log";
 import { audit } from "./audit";
 import { canUseGoal } from "./shared-goals";
 import { syncTaskReminders } from "./reminders";
@@ -271,6 +272,7 @@ export async function setTaskStatus(userId: string, prefs: Prefs, id: string, to
     const [u] = await tx.update(s.tasks).set({ ...patch, completedBy: null }).where(eq(s.tasks.id, id)).returning();
     await syncTaskReminders(tx, userId, u!, prefs, undefined);
     await syncJointSiblings(tx, u!, userId);
+    await taskStatusActivity(tx, u!, userId, t.status === "done");
     await audit(tx, userId, "task", id, "task.status", { from: t.status, to });
     return u!;
   });
@@ -495,6 +497,7 @@ export async function bulkUpdateTasks(userId: string, prefs: Prefs, input: BulkT
         if (patch.status) {
           await syncTaskReminders(tx, userId, u!, prefs, undefined);
           await syncJointSiblings(tx, u!, userId);
+          await taskStatusActivity(tx, u!, userId, t.status === "done");
         }
       }
       if (input.addTags?.length || input.removeTags?.length) {
