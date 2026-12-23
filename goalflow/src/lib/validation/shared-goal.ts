@@ -12,6 +12,9 @@ import {
   MAX_PARTICIPANTS,
   REACTION_EMOJIS,
   PRIORITIES,
+  COLLAB_EVENTS,
+  COLLAB_FREQUENCIES,
+  MILESTONE_KINDS,
 } from "@/lib/constants";
 import { REPEAT_OPTIONS } from "@/lib/domain/shared-goals";
 import { hhmm, isoDate, optionalInt, optionalNumber, optionalUuid, trimmed, uuid } from "./common";
@@ -147,3 +150,28 @@ export const CommentSchema = z.object({
     .max(COMMENT_MAX, `Keep it under ${COMMENT_MAX} characters`),
 });
 export const ReactionSchema = z.enum(REACTION_EMOJIS);
+
+// ---------------------------------------------------------------- milestones and notifications
+
+/** A milestone (a checkpoint with an optional date) or a monthly objective, added from the Milestones tab. */
+export const SharedMilestoneSchema = z
+  .object({
+    kind: z.enum(MILESTONE_KINDS).default("milestone"),
+    title: trimmed(200).min(1, "Name it"),
+    dueDate: isoDate.optional().or(z.literal("")).transform((v) => v || null),
+    /** YYYY-MM, for objectives. */
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Pick a month")
+      .optional()
+      .or(z.literal(""))
+      .transform((v) => v || null),
+    assigneeId: optionalUuid,
+    targetValue: optionalNumber.refine((v) => v === null || (v > 0 && v < 1e12), "Use a positive number"),
+    weight: optionalNumber.transform((v) => v ?? 1).refine((v) => v > 0 && v <= 1000, "Weight must be positive"),
+  })
+  .refine((m) => m.kind !== "objective" || m.month, { path: ["month"], message: "Pick the month this objective is for" });
+export type SharedMilestoneInput = z.infer<typeof SharedMilestoneSchema>;
+
+/** The notification settings form: one choice per event kind. Missing kinds keep their setting. */
+export const CollabPreferencesSchema = z.partialRecord(z.enum(COLLAB_EVENTS), z.enum(COLLAB_FREQUENCIES));

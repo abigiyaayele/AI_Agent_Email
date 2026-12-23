@@ -2,6 +2,7 @@ import { and, eq, ne } from "drizzle-orm";
 import type { ActivityKind } from "@/lib/constants";
 import type { Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
+import { fanOutActivity, forgetActivity } from "./collab-notify";
 
 /**
  * The write side of a shared goal's activity feed. Callers pass their transaction so the event is
@@ -22,6 +23,7 @@ export async function recordActivity(
     .insert(s.goalActivities)
     .values({ goalId: e.goalId, actorId: e.actorId, kind: e.kind, subjectId: e.subjectId ?? null, payload: e.payload ?? {} })
     .returning();
+  await fanOutActivity(ex, row!);
   return row!;
 }
 
@@ -30,9 +32,11 @@ export async function recordActivity(
  * and off doesn't fill the feed. Its reactions and comments go with it.
  */
 export async function removeActivity(ex: Executor, e: { subjectId: string; actorId: string; kind: ActivityKind }) {
-  await ex
+  const gone = await ex
     .delete(s.goalActivities)
-    .where(and(eq(s.goalActivities.subjectId, e.subjectId), eq(s.goalActivities.actorId, e.actorId), eq(s.goalActivities.kind, e.kind)));
+    .where(and(eq(s.goalActivities.subjectId, e.subjectId), eq(s.goalActivities.actorId, e.actorId), eq(s.goalActivities.kind, e.kind)))
+    .returning({ id: s.goalActivities.id });
+  await forgetActivity(ex, gone.map((g) => g.id));
 }
 
 /** Record or take back a task completion when a task in a shared goal changes status. */

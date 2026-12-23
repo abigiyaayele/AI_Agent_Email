@@ -34,11 +34,14 @@ import { getSharedBoard } from "@/server/services/shared-tasks";
 import { getContributions, getFeed } from "@/server/services/collaboration";
 import { ActivityTab } from "@/components/together/activity-tab";
 import { TasksTab } from "@/components/together/tasks-tab";
+import { MilestonesTab } from "@/components/together/milestones-tab";
+import { MuteGoalToggle } from "@/components/together/mute-toggle";
+import { getMilestonesView } from "@/server/services/goal-progress";
 import { BoardQuerySchema } from "@/lib/validation/shared-goal";
 
 export const metadata = { title: "Shared goal" };
 
-type Tab = "overview" | "tasks" | "activity" | "people" | "settings";
+type Tab = "overview" | "tasks" | "milestones" | "activity" | "people" | "settings";
 
 export default async function SharedGoalPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; joined?: string; invite?: string; view?: string; date?: string; add?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -54,7 +57,17 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
   const g = d.goal;
   const manage = can(d.role, "edit_settings");
   const tab: Tab =
-    sp.tab === "people" ? "people" : sp.tab === "tasks" ? "tasks" : sp.tab === "activity" ? "activity" : sp.tab === "settings" && manage ? "settings" : "overview";
+    sp.tab === "people"
+      ? "people"
+      : sp.tab === "tasks"
+        ? "tasks"
+        : sp.tab === "milestones"
+          ? "milestones"
+          : sp.tab === "activity"
+            ? "activity"
+            : sp.tab === "settings" && manage
+              ? "settings"
+              : "overview";
   const today = todayIn(tz);
   const q = BoardQuerySchema.parse({ view: sp.view, date: sp.date });
   const board = tab === "tasks" ? await getSharedBoard(user.id, g.id, { view: q.view, date: q.date ?? today, tz, weekStartsOn: prefs.weekStartsOn }) : null;
@@ -63,9 +76,11 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
     tab === "activity"
       ? await Promise.all([getFeed(user.id, g.id), getContributions(user.id, g.id, { today, tz, weekStartsOn: prefs.weekStartsOn })])
       : [null, null];
+  const milestonesView = tab === "milestones" ? await getMilestonesView(user.id, g.id, { today, tz }) : null;
   const tabs: [Tab, string][] = [
     ["overview", "Overview"],
     ["tasks", "Tasks"],
+    ["milestones", "Milestones"],
     ["activity", "Activity"],
     ["people", `People (${d.people.length})`],
     ...(manage ? ([["settings", "Settings"]] as [Tab, string][]) : []),
@@ -128,6 +143,7 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
       <div role="tabpanel">
         {tab === "overview" ? <Overview d={d} tz={tz} me={user.id} /> : null}
         {board ? <TasksTab b={board} me={user.id} today={today} openAdd={Boolean(sp.add)} /> : null}
+        {milestonesView ? <MilestonesTab v={milestonesView} today={today} me={user.id} /> : null}
         {feed && contributions ? <ActivityTab goalId={g.id} kind={g.kind} me={user.id} tz={tz} now={now} feed={feed} contributions={contributions} /> : null}
         {tab === "people" ? <People d={d} me={user.id} tz={tz} showInvite={Boolean(sp.invite)} /> : null}
         {tab === "settings" ? <SettingsTab d={d} /> : null}
@@ -141,7 +157,8 @@ function Overview({ d, tz, me }: { d: SharedGoalDetail; tz: string; me: string }
   const mine = d.tasks.filter((t) => t.mine && t.status !== "done");
   const others = d.tasks.filter((t) => !t.mine);
   const totalDone = d.people.reduce((s, p) => s + p.done, 0);
-  const recent = [...d.snapshots].reverse().slice(0, 6);
+  // Daily automatic snapshots (no note) feed the chart, not the list of updates.
+  const recent = [...d.snapshots].reverse().filter((x) => x.source === "manual" || x.note).slice(0, 6);
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <div className="space-y-5 lg:col-span-2">
@@ -223,11 +240,28 @@ function Overview({ d, tz, me }: { d: SharedGoalDetail; tz: string; me: string }
           </ul>
         </Card>
         <Card>
-          <CardHeader title="Milestones" subtitle={d.nextMilestone ? `Next: ${d.nextMilestone.title}` : undefined} />
+          <CardHeader
+            title="Milestones"
+            subtitle={d.nextMilestone ? `Next: ${d.nextMilestone.title}` : undefined}
+            action={
+              <Link href={`/together/${g.id}?tab=milestones`} className="text-sm text-accent hover:underline">
+                Timeline
+              </Link>
+            }
+          />
           <SharedMilestones
             goalId={g.id}
             canManage={can(d.role, "manage_milestones")}
-            items={d.milestones.map((m) => ({ id: m.id, title: m.title, dueDate: m.dueDate, dueLabel: m.dueDate ? formatDate(m.dueDate, "d LLL yyyy") : null, done: Boolean(m.completedAt) }))}
+            items={d.milestones
+              .filter((m) => m.kind === "milestone")
+              .map((m) => ({
+                id: m.id,
+                title: m.title,
+                dueDate: m.dueDate,
+                dueLabel: m.dueDate ? formatDate(m.dueDate, "d LLL yyyy") : null,
+                done: Boolean(m.completedAt),
+                locked: Boolean(m.assigneeId && m.assigneeId !== me && !can(d.role, "manage_milestones")),
+              }))}
           />
         </Card>
         {g.successCriteria ? (
@@ -326,6 +360,17 @@ function People({ d, me, tz, showInvite }: { d: SharedGoalDetail; me: string; tz
             </ul>
           </Card>
         ) : null}
+        <Card>
+          <CardHeader title="Your notifications" subtitle="Only changes what you get. Everyone else keeps their own choices." />
+          <MuteGoalToggle goalId={g.id} muted={d.muted} />
+          <p className="mt-2 text-sm text-muted">
+            Choose what reaches you right away and what waits for your daily summary in{" "}
+            <Link href="/settings#shared-notifications" className="text-accent hover:underline">
+              Settings
+            </Link>
+            .
+          </p>
+        </Card>
         <Card>
           <CardHeader title="Leave or hand over" />
           {d.role === "owner" ? (

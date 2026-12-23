@@ -9,6 +9,7 @@ import { titleCase } from "@/lib/format";
 import { createTogetherGoalAction, searchConnectionsAction, type CreateTogetherResult } from "@/server/actions/together";
 import { GOAL_ICON_COMPONENT, GOAL_ICON_LABEL } from "./visuals";
 import { ShareLinks } from "./share-links";
+import { applyTemplate, findTemplate, GOAL_TEMPLATES } from "@/lib/domain/goal-templates";
 
 type Metric = "numeric" | "milestones" | "tasks";
 type Draft = {
@@ -63,9 +64,19 @@ function addDays(iso: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
-export function CreateWizard({ today, categories, initial }: { today: string; categories: readonly string[]; initial: { kind?: GoalKind; title?: string } }) {
+export function CreateWizard({
+  today,
+  categories,
+  initial,
+}: {
+  today: string;
+  categories: readonly string[];
+  initial: { kind?: GoalKind; title?: string; template?: string };
+}) {
   const [step, setStep] = useState(0);
-  const [d, setD] = useState<Draft>({
+  const startTemplate = findTemplate(initial.template);
+  const [templateId, setTemplateId] = useState<string | null>(startTemplate?.id ?? null);
+  const [d, setD] = useState<Draft>(() => ({
     kind: initial.kind ?? "shared",
     title: initial.title ?? "",
     purpose: "",
@@ -84,7 +95,17 @@ export function CreateWizard({ today, categories, initial }: { today: string; ca
     milestones: [],
     visibility: "everyone",
     invites: [],
-  });
+    ...(startTemplate ? applyTemplate(startTemplate, today) : {}),
+  }));
+
+  function pickTemplate(id: string) {
+    const t = findTemplate(id);
+    if (!t) return;
+    setTemplateId(id);
+    setErrors({});
+    // Keep the people already added; everything else comes from the template and stays editable.
+    setD((x) => ({ ...x, ...applyTemplate(t, x.startDate || today) }));
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState("");
@@ -213,6 +234,42 @@ export function CreateWizard({ today, categories, initial }: { today: string; ca
       <div className="rounded-2xl border border-border bg-surface p-4 sm:p-6">
         {step === 0 ? (
           <div className="space-y-5">
+            <details className="group rounded-xl border border-border p-3" open={!templateId && !d.title}>
+              <summary className="cursor-pointer text-sm font-medium">
+                {templateId ? `Started from “${findTemplate(templateId)?.name}”. Pick another template` : "Start from a template (optional)"}
+              </summary>
+              <ul className="mt-3 grid gap-2 sm:grid-cols-3" aria-label="Goal templates">
+                {GOAL_TEMPLATES.map((t) => {
+                  const Icon = GOAL_ICON_COMPONENT[t.icon];
+                  return (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        onClick={() => pickTemplate(t.id)}
+                        aria-pressed={templateId === t.id}
+                        className={cn(
+                          `goal-${t.color} flex h-full w-full items-start gap-2 rounded-lg border p-2.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-accent`,
+                          templateId === t.id ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-2",
+                        )}
+                      >
+                        <span className="goal-tint goal-ink flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" aria-hidden>
+                          <Icon size={15} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-medium">{t.name}</span>
+                          <span className="block text-xs text-muted">{t.blurb}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+            {templateId ? (
+              <p role="status" className="text-sm text-muted">
+                We filled in the goal, how to measure it, the dates and {d.milestones.length} milestones. Change anything you like.
+              </p>
+            ) : null}
             <fieldset>
               <legend className="mb-2 text-sm font-medium">Who is this goal for?</legend>
               <div className="grid gap-2 sm:grid-cols-3">

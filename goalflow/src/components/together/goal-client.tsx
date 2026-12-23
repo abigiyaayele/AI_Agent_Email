@@ -58,7 +58,7 @@ export function SharedMilestones({
   canManage,
 }: {
   goalId: string;
-  items: { id: string; title: string; dueDate: string | null; dueLabel: string | null; done: boolean }[];
+  items: { id: string; title: string; dueDate: string | null; dueLabel: string | null; done: boolean; locked?: boolean }[];
   canManage: boolean;
 }) {
   const { pending, run, message } = useAction();
@@ -74,7 +74,7 @@ export function SharedMilestones({
                     type="checkbox"
                     className="mt-0.5 h-4 w-4"
                     checked={m.done}
-                    disabled={pending}
+                    disabled={pending || m.locked}
                     onChange={(e) => run(() => toggleSharedMilestoneAction(goalId, m.id, e.target.checked))}
                   />
                   <span className="min-w-0">

@@ -8,7 +8,8 @@ import { rateLimit } from "@/server/auth/rate-limit";
 import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { audit } from "./audit";
-import { listSharedGoals, notify, requireGoalAccess, SharedGoalError, type SharedGoalCard } from "./shared-goals";
+import { notify } from "./collab-notify";
+import { listSharedGoals, requireGoalAccess, SharedGoalError, type SharedGoalCard } from "./shared-goals";
 
 /**
  * Collaboration in shared goals: the activity feed with comments, cheers and reactions, each
@@ -179,7 +180,7 @@ export async function postComment(userId: string, goalId: string, input: { body:
   const preview = body.length > 120 ? `${body.slice(0, 117)}…` : body;
   const title = input.activityId ? `${res.name} commented on your update` : res.comment.isCheer ? `${res.name} sent a cheer 🎉` : `${res.name} posted in “${res.goal.title}”`;
   for (const to of res.others.slice(0, 50)) {
-    await notify(to, `comment:${res.comment.id}:${to}`, title, preview, `/together/${goalId}?tab=activity`).catch((err) => console.error("[collaboration] notify failed", err));
+    await notify(to, { event: "comments", fireKey: `comment:${res.comment.id}:${to}`, title, body: preview, url: `/together/${goalId}?tab=activity`, goalId }).catch((err) => console.error("[collaboration] notify failed", err));
   }
   return res.comment;
 }
@@ -211,7 +212,14 @@ export async function toggleReaction(userId: string, activityId: string, emoji: 
   });
   if (res.on && res.a.actorId && res.a.actorId !== userId) {
     // One note per person and emoji, however often it's toggled.
-    await notify(res.a.actorId, `reaction:${activityId}:${userId}:${emoji}`, `${res.name} reacted ${emoji}`, "to your update in a shared goal.", `/together/${res.a.goalId}?tab=activity`).catch((err) =>
+    await notify(res.a.actorId, {
+      event: "reactions",
+      fireKey: `reaction:${activityId}:${userId}:${emoji}`,
+      title: `${res.name} reacted ${emoji}`,
+      body: "to your update in a shared goal.",
+      url: `/together/${res.a.goalId}?tab=activity`,
+      goalId: res.a.goalId,
+    }).catch((err) =>
       console.error("[collaboration] notify failed", err),
     );
   }

@@ -9,7 +9,8 @@ import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { recordActivity } from "./activity-log";
 import { audit } from "./audit";
-import { notify, requireGoalAccess, SharedGoalError } from "./shared-goals";
+import { notify } from "./collab-notify";
+import { requireGoalAccess, SharedGoalError } from "./shared-goals";
 import { materializeRecurring, setTaskStatus, TaskError } from "./tasks";
 
 /**
@@ -156,13 +157,14 @@ export async function createSharedTask(actorId: string, actorPrefs: s.Preference
 
   for (const t of res.created) {
     if (t.userId === actorId) continue;
-    await notify(
-      t.userId,
-      `task-assigned:${t.id}`,
-      res.created.length > 1 ? `${res.actorName} added a task for you both` : `${res.actorName} added a task for you`,
-      `“${t.title}” in “${res.goal.title}”.`,
-      `/together/${goalId}?tab=tasks`,
-    ).catch((err) => console.error("[shared-tasks] notify failed", err));
+    await notify(t.userId, {
+      event: "assigned",
+      fireKey: `task-assigned:${t.id}`,
+      title: res.created.length > 1 ? `${res.actorName} added a task for you both` : `${res.actorName} added a task for you`,
+      body: `“${t.title}” in “${res.goal.title}”.`,
+      url: `/together/${goalId}?tab=tasks`,
+      goalId,
+    }).catch((err) => console.error("[shared-tasks] notify failed", err));
   }
   return res.created;
 }
@@ -245,7 +247,14 @@ export async function reassignSharedTask(actorId: string, taskId: string, toUser
     return { goal, task, actorName: await userName(tx, actorId) };
   });
   if (res && toUserId !== actorId) {
-    await notify(toUserId, `task-assigned:${res.task.id}:${Date.now()}`, `${res.actorName} passed a task to you`, `“${res.task.title}” in “${res.goal.title}”.`, `/together/${res.goal.id}?tab=tasks`).catch((err) =>
+    await notify(toUserId, {
+      event: "assigned",
+      fireKey: `task-assigned:${res.task.id}:${Date.now()}`,
+      title: `${res.actorName} passed a task to you`,
+      body: `“${res.task.title}” in “${res.goal.title}”.`,
+      url: `/together/${res.goal.id}?tab=tasks`,
+      goalId: res.goal.id,
+    }).catch((err) =>
       console.error("[shared-tasks] notify failed", err),
     );
   }

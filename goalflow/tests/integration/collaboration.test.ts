@@ -126,8 +126,12 @@ describe("comments, cheers and reactions", () => {
     const withComment = feed.entries.find((e) => e.id === progress.id);
     expect(withComment?.type === "activity" && withComment.comments.map((c) => c.body)).toEqual(["Nice one!"]);
 
-    // The comment told the person whose update it was; the cheer told everyone else.
-    const inbox = async (id: string) => (await db().select().from(s.notifications).where(eq(s.notifications.userId, id))).map((n) => n.title);
+    // The comment told the person whose update it was; the cheer told everyone else. Comments go
+    // into the daily summary by default, so look in both places.
+    const inbox = async (id: string) => [
+      ...(await db().select().from(s.notifications).where(eq(s.notifications.userId, id))).map((n) => n.title),
+      ...(await db().select().from(s.collabDigestItems).where(eq(s.collabDigestItems.userId, id))).map((n) => n.title),
+    ];
     expect(await inbox(a!.id)).toEqual(expect.arrayContaining([expect.stringMatching(/commented on your update/), expect.stringMatching(/sent a cheer/)]));
     expect((await inbox(owner.id)).filter((t) => /sent a cheer/.test(t))).toHaveLength(1);
     expect((await inbox(b!.id)).filter((t) => /cheer|commented/.test(t))).toHaveLength(0);
@@ -174,7 +178,8 @@ describe("comments, cheers and reactions", () => {
       ["🔥", 1, false],
       ["🎉", 1, false],
     ]);
-    const notes = await db().select().from(s.notifications).where(eq(s.notifications.userId, friend.id));
+    // Reactions wait for the daily summary by default: saved once however often it's toggled.
+    const notes = await db().select().from(s.collabDigestItems).where(eq(s.collabDigestItems.userId, friend.id));
     expect(notes.filter((n) => n.title.includes("reacted 🎉"))).toHaveLength(1);
     const stranger = await makeUser();
     await expectError(toggleReaction(stranger.id, act!.id, "🎉"), "not_found");

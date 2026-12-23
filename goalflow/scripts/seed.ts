@@ -15,8 +15,9 @@ import { createHabit, logHabit, setCheckin } from "../src/server/services/habits
 import { createNote, journalFor, saveNote } from "../src/server/services/notes";
 import { createTask, materializeRecurring, setTaskStatus } from "../src/server/services/tasks";
 import { saveManualSession } from "../src/server/services/timer";
-import { SharedTaskSchema, TogetherGoalSchema } from "../src/lib/validation/shared-goal";
-import { acceptInvite, createTogetherGoal, recordSharedProgress } from "../src/server/services/shared-goals";
+import { SharedGoalSettingsSchema, SharedMilestoneSchema, SharedTaskSchema, TogetherGoalSchema } from "../src/lib/validation/shared-goal";
+import { acceptInvite, addSharedMilestone, createTogetherGoal, recordSharedProgress, toggleSharedMilestone, updateSharedGoal } from "../src/server/services/shared-goals";
+import { snapshotSharedGoals } from "../src/server/services/goal-progress";
 import { postComment, toggleReaction } from "../src/server/services/collaboration";
 import { createSharedTask, setSharedTaskDone } from "../src/server/services/shared-tasks";
 
@@ -184,6 +185,18 @@ async function seedTogether(userId: string, prefs: s.Preferences, today: string)
   }
   await postComment(sam.id, H, { body: "Proud of us ❤️", activityId: null, isCheer: true });
 
+  // Monthly objectives: one each this month, and a shared one last month that was hit.
+  const month = today.slice(0, 7);
+  const lastMonth = addDays(`${month}-01`, -1).slice(0, 7);
+  const firstMs = await db().select().from(s.goalMilestones).where(eq(s.goalMilestones.goalId, H));
+  const objective = (title: string, m: string, assigneeId: string | null, targetValue: number | null) =>
+    addSharedMilestone(userId, H, SharedMilestoneSchema.parse({ kind: "objective", title, month: m, assigneeId: assigneeId ?? "", targetValue: targetValue ?? "" }));
+  const hit = await objective("Save $1,000 together", lastMonth, null, 1000);
+  await toggleSharedMilestone(sam.id, hit.id, true);
+  await objective("Put $500 into savings", month, userId, 500);
+  await objective("Sell the spare furniture", month, sam.id, 400);
+  if (firstMs[0]) await toggleSharedMilestone(userId, firstMs[0].id, true);
+
   // Friends: a reading challenge.
   const books = await createTogetherGoal(
     userId,
@@ -214,6 +227,49 @@ async function seedTogether(userId: string, prefs: s.Preferences, today: string)
       await setSharedTaskDone(t.userId, who ? who.prefs : prefs, t.id, true);
     }
   }
+
+  // A finished goal for the history page.
+  const run = await createTogetherGoal(
+    userId,
+    TogetherGoalSchema.parse({
+      title: "Run a 5K together",
+      kind: "shared",
+      category: "fitness",
+      icon: "dumbbell",
+      color: "green",
+      startDate: addDays(today, -90),
+      targetDate: addDays(today, -10),
+      metricType: "milestones",
+      milestones: [{ title: "Run 3 km", dueDate: addDays(today, -45) }, { title: "Race day", dueDate: addDays(today, -12) }],
+      invites: [leo.email],
+    }),
+  );
+  await join(run, [leo]);
+  for (const m of await db().select().from(s.goalMilestones).where(eq(s.goalMilestones.goalId, run.goal.id))) await toggleSharedMilestone(leo.id, m.id, true);
+  const [done] = await db().select().from(s.goals).where(eq(s.goals.id, run.goal.id));
+  await updateSharedGoal(userId, run.goal.id, SharedGoalSettingsSchema.parse({ ...done, targetValue: done!.targetValue ?? "", status: "completed" }));
+  await db().update(s.goals).set({ completedAt: new Date(`${addDays(today, -12)}T18:00:00Z`) }).where(eq(s.goals.id, run.goal.id));
+  await snapshotSharedGoals();
+
+  // Spread the couple's progress history over the past weeks so the chart and forecast have a story.
+  const snaps = await db().select().from(s.progressSnapshots).where(eq(s.progressSnapshots.goalId, H)).orderBy(s.progressSnapshots.capturedAt);
+  const ago = (d: number) => new Date(`${addDays(today, -d)}T19:00:00Z`);
+  for (const [i, snap] of snaps.entries()) {
+    const daysBack = !snap.value ? 60 : snap.value === 4200 ? 40 : snap.value === 5100 && snap.source === "manual" ? 12 : Math.max(0, 5 - i);
+    await db().update(s.progressSnapshots).set({ capturedAt: ago(daysBack) }).where(eq(s.progressSnapshots.id, snap.id));
+  }
+  const history = [
+    [56, 0, 0],
+    [49, 1500, 7.5],
+    [33, 4400, 22],
+    [26, 4600, 23],
+    [19, 4900, 24.5],
+  ] as const;
+  for (const [d, value, pct] of history) {
+    await db().insert(s.progressSnapshots).values({ userId, goalId: H, value, progressPct: pct, source: "auto", capturedAt: ago(d) });
+  }
+  // The shared objective was hit last month, not today.
+  await db().update(s.goalMilestones).set({ completedAt: new Date(`${lastMonth}-26T18:00:00Z`) }).where(eq(s.goalMilestones.id, hit.id));
 }
 
 main().catch(async (err) => {
