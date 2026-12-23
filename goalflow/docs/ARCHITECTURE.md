@@ -137,6 +137,19 @@ works as the database: paste its connection string) with **built-in session auth
   joins, removals and ownership changes lock the goal row. Deleting an account hands each shared
   goal it owns to the longest-standing admin, then member. Participants can read shared rows under
   RLS through `goalflow_is_participant()`.
+- **Shared tasks** (`src/server/services/shared-tasks.ts`, the goal's Tasks tab, migration
+  `0012_shared_tasks.sql`): tasks in a shared goal stay ordinary rows owned by the person doing
+  them. `assigned_by` records who gave it to them; owners and admins can assign (both partners in a
+  couple goal), and everyone can add tasks for themselves. A joint task is one row per person
+  sharing a `joint_id` and a `joint_mode`: `all` is done when everyone has ticked their own copy,
+  `any` is done when one person does it, and `syncJointSiblings` (called from every status change
+  in `tasks.ts`) mirrors that copy's status onto the others for the same occurrence, setting
+  `completed_by` so contributions count only what each person finished. Repeating shared tasks get
+  one recurring rule per person, all in the creator's time zone, so joint occurrences line up; the
+  board creates each window's copies for everyone before reading. Day and week views group by
+  person and respect the goal's visibility: with private task names, members see their own and
+  joint tasks, but totals still count everyone. Only the person doing a task can tick it off; the
+  doer, the assigner, or an owner or admin can edit, move or delete it.
 
 ## Data model
 

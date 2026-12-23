@@ -30,12 +30,15 @@ import { titleCase } from "@/lib/format";
 import { requireAuth } from "@/server/auth/session";
 import { recordSharedProgressAction, updateSharedGoalAction } from "@/server/actions/together";
 import { getSharedGoalDetail, SharedGoalError, type SharedGoalDetail } from "@/server/services/shared-goals";
+import { getSharedBoard } from "@/server/services/shared-tasks";
+import { TasksTab } from "@/components/together/tasks-tab";
+import { BoardQuerySchema } from "@/lib/validation/shared-goal";
 
 export const metadata = { title: "Shared goal" };
 
-type Tab = "overview" | "people" | "settings";
+type Tab = "overview" | "tasks" | "people" | "settings";
 
-export default async function SharedGoalPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; joined?: string; invite?: string }> }) {
+export default async function SharedGoalPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; joined?: string; invite?: string; view?: string; date?: string; add?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { user, prefs } = await requireAuth();
   const tz = prefs.timezone;
@@ -48,9 +51,13 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
   }
   const g = d.goal;
   const manage = can(d.role, "edit_settings");
-  const tab: Tab = sp.tab === "people" ? "people" : sp.tab === "settings" && manage ? "settings" : "overview";
+  const tab: Tab = sp.tab === "people" ? "people" : sp.tab === "tasks" ? "tasks" : sp.tab === "settings" && manage ? "settings" : "overview";
+  const today = todayIn(tz);
+  const q = BoardQuerySchema.parse({ view: sp.view, date: sp.date });
+  const board = tab === "tasks" ? await getSharedBoard(user.id, g.id, { view: q.view, date: q.date ?? today, tz, weekStartsOn: prefs.weekStartsOn }) : null;
   const tabs: [Tab, string][] = [
     ["overview", "Overview"],
+    ["tasks", "Tasks"],
     ["people", `People (${d.people.length})`],
     ...(manage ? ([["settings", "Settings"]] as [Tab, string][]) : []),
   ];
@@ -78,8 +85,8 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
           </div>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <LinkButton size="sm" href={`/tasks?new=1&goal=${g.id}`}>
-            <Plus size={14} /> Add my task
+          <LinkButton size="sm" href={`/together/${g.id}?tab=tasks&add=1`}>
+            <Plus size={14} /> Add a task
           </LinkButton>
           {can(d.role, "invite") ? (
             <LinkButton size="sm" variant="primary" href={`/together/${g.id}?tab=people&invite=1`}>
@@ -111,6 +118,7 @@ export default async function SharedGoalPage({ params, searchParams }: { params:
 
       <div role="tabpanel">
         {tab === "overview" ? <Overview d={d} tz={tz} me={user.id} /> : null}
+        {board ? <TasksTab b={board} me={user.id} today={today} openAdd={Boolean(sp.add)} /> : null}
         {tab === "people" ? <People d={d} me={user.id} tz={tz} showInvite={Boolean(sp.invite)} /> : null}
         {tab === "settings" ? <SettingsTab d={d} /> : null}
       </div>
@@ -175,7 +183,7 @@ function Overview({ d, tz, me }: { d: SharedGoalDetail; tz: string; me: string }
             title="Your tasks for this goal"
             subtitle="What you can do next to move it forward."
             action={
-              <LinkButton size="sm" href={`/tasks?new=1&goal=${g.id}`}>
+              <LinkButton size="sm" href={`/together/${g.id}?tab=tasks&add=1`}>
                 <Plus size={14} /> Add
               </LinkButton>
             }

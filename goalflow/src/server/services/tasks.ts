@@ -268,8 +268,9 @@ export async function setTaskStatus(userId: string, prefs: Prefs, id: string, to
         .where(and(eq(s.taskDependencies.taskId, id), ne(s.tasks.status, "done")));
       if (open.length) throw new TaskError(`Finish ${open.map((o) => `“${o.title}”`).join(", ")} first, or remove the dependency.`);
     }
-    const [u] = await tx.update(s.tasks).set(patch).where(eq(s.tasks.id, id)).returning();
+    const [u] = await tx.update(s.tasks).set({ ...patch, completedBy: null }).where(eq(s.tasks.id, id)).returning();
     await syncTaskReminders(tx, userId, u!, prefs, undefined);
+    await syncJointSiblings(tx, u!, userId);
     await audit(tx, userId, "task", id, "task.status", { from: t.status, to });
     return u!;
   });
@@ -489,8 +490,12 @@ export async function bulkUpdateTasks(userId: string, prefs: Prefs, input: BulkT
         changed.goalId = { from: t.goalId, to: input.goalId };
       }
       if (Object.keys(patch).length) {
+        if (patch.status) patch.completedBy = null;
         const [u] = await tx.update(s.tasks).set(patch).where(eq(s.tasks.id, t.id)).returning();
-        if (patch.status) await syncTaskReminders(tx, userId, u!, prefs, undefined);
+        if (patch.status) {
+          await syncTaskReminders(tx, userId, u!, prefs, undefined);
+          await syncJointSiblings(tx, u!, userId);
+        }
       }
       if (input.addTags?.length || input.removeTags?.length) {
         const before = await currentTags(tx, t.id);
@@ -555,18 +560,46 @@ export async function duplicateTask(userId: string, prefs: Prefs, id: string) {
   });
 }
 
+// ---- joint tasks (shared goals)
+
+/**
+ * A joint task done by "any" of its people is one piece of work: when one person ticks it off
+ * (or reopens it), everyone's copy for the same occurrence follows. The others' copies record who
+ * did it, so each person's contribution counts only what they finished themselves.
+ */
+export async function syncJointSiblings(tx: Executor, t: s.Task, actorId: string) {
+  if (!t.jointId || t.jointMode !== "any") return;
+  const done = t.status === "done";
+  const siblings = await tx
+    .update(s.tasks)
+    .set(done ? { status: "done", completedAt: t.completedAt ?? new Date(), completedBy: actorId } : { status: "todo", completedAt: null, completedBy: null })
+    .where(
+      and(
+        eq(s.tasks.jointId, t.jointId),
+        ne(s.tasks.id, t.id),
+        t.scheduledStart ? eq(s.tasks.scheduledStart, t.scheduledStart) : isNull(s.tasks.scheduledStart),
+        done ? ne(s.tasks.status, "done") : eq(s.tasks.status, "done"),
+      ),
+    )
+    .returning();
+  for (const sib of siblings) {
+    const [prefs] = await tx.select().from(s.userPreferences).where(eq(s.userPreferences.userId, sib.userId));
+    if (prefs) await syncTaskReminders(tx, sib.userId, sib, prefs, undefined);
+  }
+}
+
 // ---- recurring tasks
 
 /**
  * Create concrete instances of recurring tasks for a window (idempotent: the unique index on
  * (recurrence_parent_id, scheduled_start) makes repeated calls safe).
  */
-export async function materializeRecurring(userId: string, from: Date, to: Date) {
+export async function materializeRecurring(userId: string, from: Date, to: Date, goalId?: string) {
   const templates = await db()
     .select({ t: s.tasks, r: s.recurringRules })
     .from(s.tasks)
     .innerJoin(s.recurringRules, eq(s.recurringRules.id, s.tasks.recurringRuleId))
-    .where(and(eq(s.tasks.userId, userId), isNull(s.tasks.recurrenceParentId)));
+    .where(and(eq(s.tasks.userId, userId), isNull(s.tasks.recurrenceParentId), goalId ? eq(s.tasks.goalId, goalId) : undefined));
   let created = 0;
   for (const { t, r } of templates) {
     if (!t.scheduledStart) continue;
@@ -592,6 +625,9 @@ export async function materializeRecurring(userId: string, from: Date, to: Date)
           scheduledEnd: new Date(start.getTime() + duration),
           allowOverlap: t.allowOverlap,
           recurrenceParentId: t.id,
+          assignedBy: t.assignedBy,
+          jointId: t.jointId,
+          jointMode: t.jointMode,
         })),
       )
       .onConflictDoNothing()

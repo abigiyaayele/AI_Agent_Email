@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
 import { MilestoneSchema, ProgressUpdateSchema } from "@/lib/validation/goal";
-import { InviteLinkSchema, InviteSchema, SharedGoalSettingsSchema, TogetherGoalSchema } from "@/lib/validation/shared-goal";
+import { InviteLinkSchema, InviteSchema, SharedGoalSettingsSchema, SharedTaskEditSchema, SharedTaskSchema, TogetherGoalSchema } from "@/lib/validation/shared-goal";
 import { requireAuth } from "@/server/auth/session";
 import {
   acceptInvite,
@@ -29,6 +29,7 @@ import {
   updateSharedGoal,
   type SentInvite,
 } from "@/server/services/shared-goals";
+import { createSharedTask, deleteSharedTask, reassignSharedTask, setSharedTaskDone, updateSharedTask } from "@/server/services/shared-tasks";
 
 const id = z.string().uuid();
 
@@ -259,4 +260,73 @@ export async function shareGoalAction(goalId: string, kind: string): Promise<Act
 export async function searchConnectionsAction(q: string) {
   const { user } = await requireAuth();
   return searchConnections(user.id, z.string().max(100).parse(q));
+}
+
+// ---------------------------------------------------------------- shared tasks
+
+function refreshTasks(goalId?: string) {
+  refresh(goalId);
+  // Shared tasks belong to the people doing them, so their own views change too.
+  for (const path of ["/today", "/tasks", "/dashboard", "/plan", "/calendar"]) revalidatePath(path, "layout");
+}
+
+export async function createSharedTaskAction(goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user, prefs } = await requireAuth();
+  const parsed = SharedTaskSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  let count: number;
+  try {
+    count = (await createSharedTask(user.id, prefs, id.parse(goalId), parsed.data)).length;
+  } catch (err) {
+    return fail(err);
+  }
+  refreshTasks(goalId);
+  const others = parsed.data.assignees.filter((a) => a !== user.id).length;
+  return { ok: true, message: count > 1 ? "Added the task for everyone you picked." : others ? "Task added and they've been told." : "Task added to your list." };
+}
+
+export async function updateSharedTaskAction(taskId: string, goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user, prefs } = await requireAuth();
+  const parsed = SharedTaskEditSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await updateSharedTask(user.id, prefs, id.parse(taskId), parsed.data);
+  } catch (err) {
+    return fail(err);
+  }
+  refreshTasks(goalId);
+  return { ok: true, message: "Task saved." };
+}
+
+export async function reassignSharedTaskAction(taskId: string, goalId: string, toUserId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await reassignSharedTask(user.id, id.parse(taskId), id.parse(toUserId));
+  } catch (err) {
+    return fail(err);
+  }
+  refreshTasks(goalId);
+  return { ok: true, message: "Task moved." };
+}
+
+export async function deleteSharedTaskAction(taskId: string, goalId: string, scope: "one" | "series" = "one"): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await deleteSharedTask(user.id, id.parse(taskId), z.enum(["one", "series"]).parse(scope));
+  } catch (err) {
+    return fail(err);
+  }
+  refreshTasks(goalId);
+  return { ok: true, message: scope === "series" ? "It won't repeat any more." : "Task deleted." };
+}
+
+export async function setSharedTaskDoneAction(taskId: string, goalId: string, done: boolean): Promise<ActionResult> {
+  const { user, prefs } = await requireAuth();
+  try {
+    await setSharedTaskDone(user.id, prefs, id.parse(taskId), z.boolean().parse(done));
+  } catch (err) {
+    return fail(err);
+  }
+  refreshTasks(goalId);
+  return { ok: true };
 }

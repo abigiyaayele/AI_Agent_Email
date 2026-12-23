@@ -43,6 +43,7 @@ import {
   SUGGESTION_KINDS,
   SUGGESTION_STATUSES,
   TASK_STATUSES,
+  type JointMode,
 } from "@/lib/constants";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
@@ -412,11 +413,21 @@ export const tasks = pgTable(
     carryOverCount: integer("carry_over_count").notNull().default(0),
     sortOrder: integer("sort_order").notNull().default(0),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** Shared goals: who gave this task to its owner, when it was someone else. */
+    assignedBy: uuid("assigned_by").references(() => users.id, { onDelete: "set null" }),
+    /** Shared goals: tasks done together share a joint id (one row per person). */
+    jointId: uuid("joint_id"),
+    /** "all": done when everyone has done their part. "any": done when one person does it. */
+    jointMode: text("joint_mode").$type<JointMode>(),
+    /** Who finished it, when that was not the owner (a joint "any" task someone else did). */
+    completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("tasks_user_status_idx").on(t.userId, t.status),
+    index("tasks_goal_start_idx").on(t.goalId, t.scheduledStart),
+    index("tasks_joint_idx").on(t.jointId).where(sql`${t.jointId} is not null`),
     index("tasks_user_start_idx").on(t.userId, t.scheduledStart),
     index("tasks_user_due_idx").on(t.userId, t.dueAt),
     index("tasks_goal_idx").on(t.goalId),

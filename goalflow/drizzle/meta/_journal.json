@@ -71,6 +71,13 @@
       "when": 1798004696370,
       "tag": "0011_better_habits",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798005418045,
+      "tag": "0012_shared_tasks",
+      "breakpoints": true
     }
   ]
 }
