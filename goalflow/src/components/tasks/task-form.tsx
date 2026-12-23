@@ -28,6 +28,8 @@ export type TaskFormValues = {
   recurrenceInterval: string;
   recurrenceDays: number[];
   recurrenceUntil: string;
+  /** Comma separated. */
+  tags: string;
 };
 
 export const emptyTask = (over: Partial<TaskFormValues> = {}): TaskFormValues => ({
@@ -51,6 +53,7 @@ export const emptyTask = (over: Partial<TaskFormValues> = {}): TaskFormValues =>
   recurrenceInterval: "1",
   recurrenceDays: [],
   recurrenceUntil: "",
+  tags: "",
   ...over,
 });
 
@@ -147,6 +150,10 @@ export function TaskForm({
           <FieldError name="milestoneId" />
         </Field>
       </div>
+      <Field label="Tags" htmlFor="t-tags" hint="Comma separated, like work, errands">
+        <Input id="t-tags" name="tags" defaultValue={defaults.tags} placeholder="work, errands" />
+        <FieldError name="tags" />
+      </Field>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Start" htmlFor="t-start">
           <Input id="t-start" name="scheduledStart" type="datetime-local" defaultValue={defaults.scheduledStart} />

@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { Card, Input, LinkButton, PageHeader, Select, buttonClass, cn } from "@/components/ui";
-import { NewTaskButton, QuickAdd, TaskBoard, TaskListView } from "@/components/tasks/task-list";
+import { NewTaskButton, QuickAdd, TaskBoard } from "@/components/tasks/task-list";
+import { BulkTaskList, TemplatesButton } from "@/components/tasks/task-extras";
 import { PRIORITIES, TASK_STATUS_LABEL, TASK_STATUSES, type Priority, type TaskStatus } from "@/lib/constants";
 import { SmartAdd } from "@/components/tasks/smart-add";
 import { addDays, todayIn } from "@/lib/domain/periods";
 import { titleCase } from "@/lib/format";
 import { requireAuth } from "@/server/auth/session";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
-import { listTasks, type TaskFilters } from "@/server/services/tasks";
+import { listTaskTags, listTasks, type TaskFilters } from "@/server/services/tasks";
+import { listTemplates } from "@/server/services/task-templates";
 
 export const metadata = { title: "All Tasks" };
 
@@ -20,7 +22,7 @@ const VIEWS = [
   ["completed", "Completed"],
 ] as const;
 
-type SP = { q?: string; status?: string; priority?: string; goal?: string; view?: string; sort?: string; layout?: string; new?: string };
+type SP = { q?: string; status?: string; priority?: string; goal?: string; tag?: string; view?: string; sort?: string; layout?: string; new?: string };
 
 export default async function TasksPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { user, prefs } = await requireAuth();
@@ -32,10 +34,11 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
     status: (TASK_STATUSES as readonly string[]).includes(sp.status ?? "") ? [sp.status as TaskStatus] : undefined,
     priority: (PRIORITIES as readonly string[]).includes(sp.priority ?? "") ? (sp.priority as Priority) : undefined,
     goalId: sp.goal && /^[0-9a-f-]{36}$/.test(sp.goal) ? sp.goal : undefined,
+    tag: sp.tag?.trim().toLowerCase().slice(0, 40) || undefined,
     view,
     sort: (["priority", "due", "start", "created"] as const).find((s) => s === sp.sort),
   };
-  const [rows, goals] = await Promise.all([listTasks(user.id, tz, filters), goalOptions(user.id)]);
+  const [rows, goals, tags, templates] = await Promise.all([listTasks(user.id, tz, filters), goalOptions(user.id), listTaskTags(user.id), listTemplates(user.id)]);
   const now = new Date();
   const items = rows.map((r) => toTaskItem(r, tz, now));
   const board = sp.layout === "board";
@@ -61,7 +64,22 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                 Board
               </Link>
             </div>
-            <NewTaskButton goals={goals} initiallyOpen={sp.new === "1"} defaults={{ goalId: filters.goalId ?? (sp.goal || "") }} />
+            <TemplatesButton
+              goals={goals}
+              templates={templates.map(({ template: t, goalTitle }) => ({
+                id: t.id,
+                name: t.name,
+                title: t.title,
+                description: t.description,
+                priority: t.priority,
+                estimatedMinutes: t.estimatedMinutes,
+                goalId: t.goalId,
+                goalTitle,
+                tags: t.tags,
+                checklist: t.checklist,
+              }))}
+            />
+            <NewTaskButton goals={goals} initiallyOpen={sp.new === "1"} defaults={{ goalId: filters.goalId ?? (sp.goal || ""), tags: filters.tag ?? "" }} />
           </>
         }
       />
@@ -79,7 +97,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
             </Link>
           ))}
         </div>
-        <form className="mb-4 grid grid-cols-2 gap-2 @3xl:grid-cols-4 @5xl:grid-cols-[1fr_9rem_9rem_12rem_9rem_auto]" role="search">
+        <form className="mb-4 grid grid-cols-2 gap-2 @3xl:grid-cols-4 @5xl:grid-cols-[1fr_9rem_9rem_12rem_9rem_9rem_auto]" role="search">
           {sp.view ? <input type="hidden" name="view" value={sp.view} /> : null}
           {sp.layout ? <input type="hidden" name="layout" value={sp.layout} /> : null}
           <Input name="q" defaultValue={sp.q} placeholder="Search tasks…" aria-label="Search tasks" className="col-span-2 @3xl:col-span-3 @5xl:col-span-1" />
@@ -107,6 +125,15 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
               </option>
             ))}
           </Select>
+          <Select name="tag" defaultValue={filters.tag ?? ""} aria-label="Tag">
+            <option value="">Any tag</option>
+            {filters.tag && !tags.some((t) => t.name === filters.tag) ? <option value={filters.tag}>#{filters.tag}</option> : null}
+            {tags.map((t) => (
+              <option key={t.name} value={t.name}>
+                #{t.name} ({t.count})
+              </option>
+            ))}
+          </Select>
           <Select name="sort" defaultValue={sp.sort ?? "priority"} aria-label="Sort">
             <option value="priority">Sort: priority</option>
             <option value="due">Sort: deadline</option>
@@ -120,8 +147,9 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
         {board ? (
           <TaskBoard items={items} />
         ) : (
-          <TaskListView
+          <BulkTaskList
             items={items}
+            goals={goals}
             tomorrow={addDays(today, 1)}
             empty={
               <div className="py-6 text-center text-sm text-muted">

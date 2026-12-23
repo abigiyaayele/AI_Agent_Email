@@ -57,6 +57,13 @@
       "when": 1797938096894,
       "tag": "0009_shared_goals",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798003898550,
+      "tag": "0010_task_tags_templates",
+      "breakpoints": true
     }
   ]
 }
