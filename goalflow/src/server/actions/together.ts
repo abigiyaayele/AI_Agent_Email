@@ -1,12 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { COLLAB_EVENTS } from "@/lib/constants";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
-import { MilestoneSchema, ProgressUpdateSchema } from "@/lib/validation/goal";
+import { ProgressUpdateSchema } from "@/lib/validation/goal";
 import {
+  CollabPreferencesSchema,
   CommentSchema,
+  SharedMilestoneSchema,
   InviteLinkSchema,
   InviteSchema,
   ReactionSchema,
@@ -38,6 +42,7 @@ import {
   updateSharedGoal,
   type SentInvite,
 } from "@/server/services/shared-goals";
+import { deliverDuePushes, saveCollabPreferences, setGoalMuted } from "@/server/services/collab-notify";
 import { deleteComment, getFeed, postComment, toggleReaction, type FeedEntry } from "@/server/services/collaboration";
 import { createSharedTask, deleteSharedTask, reassignSharedTask, setSharedTaskDone, updateSharedTask } from "@/server/services/shared-tasks";
 
@@ -49,6 +54,8 @@ function fail<T = unknown>(err: unknown): ActionResult<T> {
 }
 
 function refresh(goalId?: string) {
+  // Pushes saved inside a transaction (milestones, finished goals) go out once the response is sent.
+  after(() => deliverDuePushes(new Date(), 20).catch((err) => console.error("[together] push flush failed", err)));
   revalidatePath("/together", "layout");
   if (goalId) revalidatePath(`/together/${goalId}`);
 }
@@ -109,7 +116,7 @@ export async function recordSharedProgressAction(goalId: string, _prev: unknown,
 
 export async function addSharedMilestoneAction(goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
   const { user } = await requireAuth();
-  const parsed = MilestoneSchema.safeParse(formToObject(fd));
+  const parsed = SharedMilestoneSchema.safeParse(formToObject(fd));
   if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
   try {
     await addSharedMilestone(user.id, id.parse(goalId), parsed.data);
@@ -117,7 +124,7 @@ export async function addSharedMilestoneAction(goalId: string, _prev: unknown, f
     return fail(err);
   }
   refresh(goalId);
-  return { ok: true, message: "Milestone added." };
+  return { ok: true, message: parsed.data.kind === "objective" ? "Objective added." : "Milestone added." };
 }
 
 export async function toggleSharedMilestoneAction(goalId: string, milestoneId: string, done: boolean): Promise<ActionResult> {
@@ -394,4 +401,26 @@ export async function loadOlderFeedAction(goalId: string, before: string): Promi
   } catch (err) {
     return fail(err);
   }
+}
+
+// ---------------------------------------------------------------- notification choices
+
+/** Save how you hear about each kind of shared-goal event (Settings). */
+export async function saveCollabPreferencesAction(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const raw = formToObject(fd) as Record<string, unknown>;
+  const parsed = CollabPreferencesSchema.safeParse(Object.fromEntries(COLLAB_EVENTS.filter((e) => typeof raw[e] === "string").map((e) => [e, raw[e]])));
+  if (!parsed.success) return { ok: false, error: "Please pick an option for each line." };
+  await saveCollabPreferences(user.id, parsed.data);
+  revalidatePath("/settings");
+  return { ok: true, message: "Notification choices saved." };
+}
+
+/** Turn notifications about one goal off or back on, for yourself. */
+export async function muteGoalAction(goalId: string, muted: boolean): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const ok = await setGoalMuted(user.id, id.parse(goalId), muted);
+  if (!ok) return { ok: false, error: "You're not part of this goal." };
+  revalidatePath(`/together/${goalId}`);
+  return { ok: true, message: muted ? "Muted. You won't get notifications about this goal." : "Notifications are back on for this goal." };
 }

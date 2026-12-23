@@ -15,7 +15,7 @@ Next.js server ── src/app            pages, layouts, route handlers (UI + HT
    ▼
 PostgreSQL ────── drizzle/            versioned SQL migrations (schema, triggers, RLS)
    ▲
-Worker / cron ─── scripts/worker.ts, /api/cron/reminders   reminder dispatch
+Worker / cron ─── scripts/worker.ts, /api/cron/reminders   reminder dispatch, shared-goal summaries
 ```
 
 ## Layers
@@ -164,6 +164,27 @@ works as the database: paste its connection string) with **built-in session auth
   person, so no separate partnership table). With private task names, members see "finished a task"
   for other people's tasks in the feed too. MCP gains a read-only `list_shared_goals` tool that
   returns titles and overall progress only.
+- **Advanced progress and notifications** (`goal-progress.ts`, `collab-notify.ts`, the goal's
+  Milestones tab, `/together/history`, migration `0014_progress_notifications.sql`): milestones gain
+  a kind (`objective` = a target for one month, with `period_start`/`period_end`), an optional
+  assignee, a target amount and `completed_by`. Anyone can tick a shared milestone; one assigned to
+  a person can be ticked by them, an owner or an admin. The tab shows a timeline, objectives by
+  month (progress from tasks linked to them), progress against an even pace, and a forecast from
+  the last four weeks of snapshots (`lib/domain/milestones.ts`). A daily automatic snapshot per
+  active shared goal fills in the chart; it is idempotent (advisory lock plus a "not exists" check).
+  Goal templates are code-defined data (`lib/domain/goal-templates.ts`, nine of them) that prefill
+  the New goal flow; nothing is saved until the person finishes it. History lists completed and
+  abandoned shared goals with their final numbers.
+  Every shared-goal notification goes through `collab-notify.ts`: per event kind and person,
+  "right away", "daily summary" or "off" (`notification_preferences`, defaults in
+  `COLLAB_DEFAULTS`); a muted goal (`goal_participants.muted`) sends nothing; after 10 instant ones
+  in 24 hours the rest go to the summary; push and email wait for the end of the person's sleep
+  window (`notifications.push_after`). Milestones, finished goals and finished tasks are fanned out
+  inside the activity's transaction; their pushes go out after the response (`after()`) or on the
+  next scheduler run. Summary items (`collab_digest_items`) are sent once a day after the person's
+  evening review time, as one notification whose fire key carries the local date. The worker, the
+  in-process scheduler and `/api/cron/reminders` all run `runCollabJobs()` (held pushes, summaries,
+  snapshots).
 
 ## Data model
 
@@ -171,4 +192,5 @@ See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_prefer
 recurring_rules, goals, goal_milestones, progress_snapshots, tasks, task_dependencies,
 task_checklist_items, work_sessions, reminders, notifications, push_subscriptions, notes, tags,
 note_tags, review_reports, habits, habit_checkins, password_reset_tokens, ai_suggestions,
-audit_events, goal_participants, goal_invitations.
+audit_events, goal_participants, goal_invitations, goal_activities, goal_comments, goal_reactions,
+notification_preferences, collab_digest_items.

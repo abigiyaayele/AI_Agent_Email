@@ -81,6 +81,42 @@ export const REACTION_LABEL: Record<ReactionEmoji, string> = {
 };
 export const COMMENT_MAX = 1000;
 
+/** A milestone is a checkpoint on the way; an objective is a target for one month, optionally owned by one person. */
+export const MILESTONE_KINDS = ["milestone", "objective"] as const;
+export type MilestoneKind = (typeof MILESTONE_KINDS)[number];
+
+/**
+ * Collaboration events a person can be told about, and how: straight away, in one daily summary, or
+ * not at all. Defaults keep the important things instant and batch the chatty ones.
+ */
+export const COLLAB_EVENTS = ["invites", "joined", "assigned", "milestone", "goal_completed", "task_completed", "comments", "reactions"] as const;
+export type CollabEvent = (typeof COLLAB_EVENTS)[number];
+export const COLLAB_FREQUENCIES = ["instant", "digest", "off"] as const;
+export type CollabFrequency = (typeof COLLAB_FREQUENCIES)[number];
+export const COLLAB_FREQUENCY_LABEL: Record<CollabFrequency, string> = { instant: "Right away", digest: "Daily summary", off: "Off" };
+export const COLLAB_EVENT_LABEL: Record<CollabEvent, string> = {
+  invites: "Someone invites you to a goal",
+  joined: "Someone joins a goal you invited them to",
+  assigned: "Someone gives you a task",
+  milestone: "A milestone or monthly objective is reached",
+  goal_completed: "A goal is completed",
+  task_completed: "Someone finishes a task",
+  comments: "Comments and cheers",
+  reactions: "Reactions to your updates",
+};
+export const COLLAB_DEFAULTS: Record<CollabEvent, CollabFrequency> = {
+  invites: "instant",
+  joined: "instant",
+  assigned: "instant",
+  milestone: "instant",
+  goal_completed: "instant",
+  task_completed: "digest",
+  comments: "digest",
+  reactions: "digest",
+};
+/** Instant collaboration notifications per person per 24 hours; the rest wait for the daily summary. */
+export const COLLAB_DAILY_CAP = 10;
+
 export const INVITE_STATUSES = ["pending", "accepted", "declined", "revoked"] as const;
 export type InviteStatus = (typeof INVITE_STATUSES)[number];
 

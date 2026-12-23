@@ -46,6 +46,9 @@ import {
   ACTIVITY_KINDS,
   REACTION_EMOJIS,
   type JointMode,
+  COLLAB_EVENTS,
+  COLLAB_FREQUENCIES,
+  MILESTONE_KINDS,
 } from "@/lib/constants";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
@@ -274,6 +277,15 @@ export const goalMilestones = pgTable(
     weight: doublePrecision("weight").notNull().default(1),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** "objective" = a target for one month (period_start..period_end). */
+    kind: text("kind", { enum: MILESTONE_KINDS }).notNull().default("milestone"),
+    /** Shared goals: the person responsible. Null means everyone together. */
+    assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    periodStart: date("period_start"),
+    periodEnd: date("period_end"),
+    /** Optional amount to reach, in the goal's unit (for example 500 for "save $500 in March"). */
+    targetValue: doublePrecision("target_value"),
+    completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("milestones_goal_idx").on(t.goalId)],
@@ -320,6 +332,8 @@ export const goalParticipants = pgTable(
     invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     leftAt: timestamp("left_at", { withTimezone: true }),
+    /** This person gets no notifications about this goal. */
+    muted: boolean("muted").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -638,11 +652,54 @@ export const notifications = pgTable(
     deliveryErrors: jsonb("delivery_errors").$type<Record<string, string>>(),
     readAt: timestamp("read_at", { withTimezone: true }),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+    /** Set for shared-goal notifications, so preferences and the daily cap can find them. */
+    eventKind: text("event_kind", { enum: COLLAB_EVENTS }),
+    /** Push and email still to send, held until this time (the end of quiet hours). */
+    pushAfter: timestamp("push_after", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex("notifications_fire_key_idx").on(t.fireKey),
     index("notifications_user_idx").on(t.userId, t.createdAt),
+    index("notifications_push_after_idx").on(t.pushAfter).where(sql`${t.pushAfter} is not null`),
+  ],
+);
+
+/** How each person wants to hear about each kind of shared-goal event. No row = the default. */
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    eventKind: text("event_kind", { enum: COLLAB_EVENTS }).notNull(),
+    frequency: text("frequency", { enum: COLLAB_FREQUENCIES }).notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.eventKind] })],
+);
+
+/** Shared-goal events waiting for the person's daily summary. */
+export const collabDigestItems = pgTable(
+  "collab_digest_items",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "cascade" }),
+    eventKind: text("event_kind", { enum: COLLAB_EVENTS }).notNull(),
+    /** Same key the instant notification would have used, so a retried event is saved once. */
+    fireKey: text("fire_key").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    url: text("url"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("collab_digest_fire_key_idx").on(t.fireKey),
+    index("collab_digest_pending_idx").on(t.userId, t.createdAt).where(sql`${t.sentAt} is null`),
   ],
 );
 
@@ -1133,3 +1190,4 @@ export type OauthClient = typeof oauthClients.$inferSelect;
 export type OauthGrant = typeof oauthGrants.$inferSelect;
 export type GoalActivity = typeof goalActivities.$inferSelect;
 export type GoalComment = typeof goalComments.$inferSelect;
+export type CollabDigestItem = typeof collabDigestItems.$inferSelect;

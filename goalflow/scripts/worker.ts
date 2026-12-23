@@ -5,6 +5,7 @@
  */
 import { closeDb } from "@/server/db/client";
 import { reportError } from "@/server/monitoring/report";
+import { runCollabJobs } from "@/server/services/goal-progress";
 import { processDueReminders } from "@/server/services/reminders";
 
 const INTERVAL_MS = Number(process.env.WORKER_INTERVAL_MS ?? 30_000);
@@ -14,6 +15,9 @@ async function tick() {
   try {
     const fired = await processDueReminders({ limit: 500 });
     if (fired.length) console.log(`[worker] ${new Date().toISOString()} fired ${fired.length} reminder(s)`);
+    // Shared goals: held-back pushes, daily summaries and the daily progress snapshot.
+    const collab = await runCollabJobs();
+    if (collab.digests || collab.snapshots) console.log(`[worker] sent ${collab.digests} summaries, took ${collab.snapshots} snapshot(s)`);
   } catch (err) {
     await reportError(err, { source: "worker" });
   }

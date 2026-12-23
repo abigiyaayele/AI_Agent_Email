@@ -102,6 +102,34 @@ test("create a couples goal, invite a partner, and they join and update progress
   expect(axeActivity.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
   await expectNoHorizontalScroll(page);
 
+  // Milestones: give the partner a monthly objective; they tick it off, the owner hears about it.
+  await page.getByRole("tab", { name: "Milestones" }).click();
+  await page.getByText("Monthly objective", { exact: true }).click();
+  await page.getByLabel("Objective", { exact: true }).fill("Put $200 aside");
+  const who = page.getByLabel("Whose is it?");
+  await who.selectOption((await who.locator("option", { hasText: "Partner" }).first().getAttribute("value"))!);
+  await page.getByRole("button", { name: "Add objective" }).click();
+  await expect(page.getByText("Objective added.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Progress over time" })).toBeVisible();
+  const axeMilestones = await new AxeBuilder({ page }).analyze();
+  expect(axeMilestones.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
+  await expectNoHorizontalScroll(page);
+
+  await partner.goto(`${page.url().split("?")[0]}?tab=milestones`);
+  await partner.getByRole("checkbox", { name: "Tick off “Put $200 aside”" }).check();
+  // Its label turns into "Reopen" once ticked, and stays that way after a reload.
+  const ticked = partner.getByRole("checkbox", { name: "Reopen “Put $200 aside”" });
+  await expect(ticked).toBeChecked();
+  // The box is disabled while the save is in flight; wait for it before reloading.
+  await expect(ticked).toBeEnabled();
+  await partner.reload();
+  await expect(partner.getByRole("checkbox", { name: "Reopen “Put $200 aside”" })).toBeChecked();
+
+  // The partner mutes the goal for themselves from the People tab.
+  await partner.goto(`${page.url().split("?")[0]}?tab=people`);
+  await partner.getByRole("switch", { name: "Mute this goal" }).check();
+  await expect(partner.getByText(/Muted\./)).toBeVisible();
+
   // The partner sees it all on the couples page.
   // Goal tiles fade in; check contrast on the settled page.
   await partner.emulateMedia({ reducedMotion: "reduce" });

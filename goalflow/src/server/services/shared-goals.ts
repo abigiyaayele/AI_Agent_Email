@@ -5,11 +5,12 @@ import { expectedPct, paceStatus } from "@/lib/domain/pace";
 import { computeTreeProgress, type ProgressResult } from "@/lib/domain/progress";
 import { can, canRemove, daysLeft, INVITE_STATE_MESSAGE, inviteState, levelForRange, type Capability } from "@/lib/domain/shared-goals";
 import { env } from "@/lib/env";
-import type { SharedGoalSettings, TogetherGoalInput } from "@/lib/validation/shared-goal";
+import type { SharedGoalSettings, SharedMilestoneInput, TogetherGoalInput } from "@/lib/validation/shared-goal";
 import { rateLimit } from "@/server/auth/rate-limit";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
-import { deliverNotification } from "@/server/notifications/deliver";
+import { forgetActivity, notify } from "./collab-notify";
+import { monthBounds } from "@/lib/domain/milestones";
 import { emailProvider } from "@/server/notifications/email";
 import { recordActivity, removeActivity } from "./activity-log";
 import { audit } from "./audit";
@@ -88,19 +89,6 @@ async function activeCount(ex: Executor, goalId: string) {
 
 // ---------------------------------------------------------------- notifications
 
-export async function notify(userId: string, fireKey: string, title: string, body: string, url: string) {
-  const [n] = await db()
-    .insert(s.notifications)
-    .values({ userId, fireKey, title, body, url, deliveredChannels: ["in_app"] })
-    .onConflictDoNothing({ target: s.notifications.fireKey })
-    .returning();
-  if (!n) return;
-  const [prefs] = await db().select({ channels: s.userPreferences.defaultChannels }).from(s.userPreferences).where(eq(s.userPreferences.userId, userId));
-  if (prefs?.channels.includes("push")) {
-    await deliverNotification(n, ["push"]).catch((err) => console.error("[shared-goals] push failed", err));
-  }
-}
-
 export type SentInvite = {
   email: string;
   inviteId: string;
@@ -115,7 +103,13 @@ async function deliverInvites(sent: SentInvite[], inviterName: string, goalTitle
   for (const inv of sent) {
     try {
       if (inv.userId) {
-        await notify(inv.userId, `invite:${inv.inviteId}`, `${inviterName} invited you to a goal`, `“${goalTitle}”. Open your invitations to join.`, "/together/invitations");
+        await notify(inv.userId, {
+          event: "invites",
+          fireKey: `invite:${inv.inviteId}`,
+          title: `${inviterName} invited you to a goal`,
+          body: `“${goalTitle}”. Open your invitations to join.`,
+          url: "/together/invitations",
+        });
       }
       if (mailer) {
         await mailer.send({
@@ -262,10 +256,31 @@ export async function recordSharedProgress(userId: string, goalId: string, value
 
 // ---------------------------------------------------------------- milestones
 
-export async function addSharedMilestone(userId: string, goalId: string, input: { title: string; dueDate: string | null; weight: number }) {
+/** Add a milestone or a monthly objective. An assignee must be someone active in the goal. */
+export async function addSharedMilestone(userId: string, goalId: string, input: SharedMilestoneInput | { title: string; dueDate: string | null; weight: number }) {
   return db().transaction(async (tx) => {
     const { goal } = await requireGoalAccess(tx, userId, goalId, "manage_milestones");
-    const [m] = await tx.insert(s.goalMilestones).values({ ...input, goalId, userId: goal.userId }).returning();
+    const full: SharedMilestoneInput = { kind: "milestone", month: null, assigneeId: null, targetValue: null, ...input };
+    if (full.assigneeId) {
+      const p = await participantRow(tx, goalId, full.assigneeId);
+      if (!p || p.status !== "active") throw new SharedGoalError("Pick someone who's in this goal.", "assigneeId");
+    }
+    const period = full.kind === "objective" && full.month ? monthBounds(full.month) : null;
+    const [m] = await tx
+      .insert(s.goalMilestones)
+      .values({
+        goalId,
+        userId: goal.userId,
+        title: full.title,
+        kind: full.kind,
+        weight: full.weight,
+        dueDate: period ? period.end : full.dueDate,
+        periodStart: period?.start ?? null,
+        periodEnd: period?.end ?? null,
+        assigneeId: full.assigneeId,
+        targetValue: full.targetValue,
+      })
+      .returning();
     return m!;
   });
 }
@@ -276,18 +291,37 @@ async function milestoneGoal(ex: Executor, milestoneId: string) {
   return m;
 }
 
-/** Any participant can tick a milestone off (or reopen it); progress history records who. */
+/**
+ * Tick a milestone or objective off (or reopen it). Shared ones (no assignee) can be ticked by
+ * anyone in the goal; one assigned to a person by that person, an owner or an admin.
+ */
 export async function toggleSharedMilestone(userId: string, milestoneId: string, done: boolean) {
   await db().transaction(async (tx) => {
     const m = await milestoneGoal(tx, milestoneId);
-    await requireGoalAccess(tx, userId, m.goalId, "record_progress", { lock: true });
+    const { role } = await requireGoalAccess(tx, userId, m.goalId, "record_progress", { lock: true });
+    if (m.assigneeId && m.assigneeId !== userId && !can(role, "manage_milestones")) {
+      throw new SharedGoalError(`This one belongs to ${await userName(m.assigneeId)}. They, an owner or an admin can tick it off.`, undefined, "forbidden");
+    }
     const [before] = await tx.select({ completedAt: s.goalMilestones.completedAt }).from(s.goalMilestones).where(eq(s.goalMilestones.id, milestoneId));
-    await tx.update(s.goalMilestones).set({ completedAt: done ? new Date() : null }).where(eq(s.goalMilestones.id, milestoneId));
-    await snapshotGoal(tx, userId, m.goalId, "auto", `${done ? "Completed" : "Reopened"} milestone: ${m.title}`);
+    await tx
+      .update(s.goalMilestones)
+      .set({ completedAt: done ? (before?.completedAt ?? new Date()) : null, completedBy: done ? userId : null })
+      .where(eq(s.goalMilestones.id, milestoneId));
+    await snapshotGoal(tx, userId, m.goalId, "auto", `${done ? "Completed" : "Reopened"} ${m.kind === "objective" ? "objective" : "milestone"}: ${m.title}`);
     if (done && !before?.completedAt) {
-      await recordActivity(tx, { goalId: m.goalId, actorId: userId, kind: "milestone_reached", subjectId: milestoneId, payload: { title: m.title } });
+      await recordActivity(tx, {
+        goalId: m.goalId,
+        actorId: userId,
+        kind: "milestone_reached",
+        subjectId: milestoneId,
+        payload: { title: m.title, ...(m.kind === "objective" ? { objective: true } : {}) },
+      });
     } else if (!done && before?.completedAt) {
-      await tx.delete(s.goalActivities).where(and(eq(s.goalActivities.subjectId, milestoneId), eq(s.goalActivities.kind, "milestone_reached")));
+      const gone = await tx
+        .delete(s.goalActivities)
+        .where(and(eq(s.goalActivities.subjectId, milestoneId), eq(s.goalActivities.kind, "milestone_reached")))
+        .returning({ id: s.goalActivities.id });
+      await forgetActivity(tx, gone.map((g) => g.id));
     }
   });
 }
@@ -516,13 +550,14 @@ export async function acceptInvite(userId: string, ref: { token: string } | { in
     return { goalId: goal.id, joined: true, goal, user, inv };
   });
   if (res.joined) {
-    await notify(
-      res.inv.invitedBy,
-      `invite:${res.inv.id}:accepted:${userId}`,
-      `${res.user.name || res.user.email} joined your goal`,
-      `“${res.goal.title}” now has a new teammate.`,
-      `/together/${res.goalId}?tab=people`,
-    );
+    await notify(res.inv.invitedBy, {
+      event: "joined",
+      fireKey: `invite:${res.inv.id}:accepted:${userId}`,
+      title: `${res.user.name || res.user.email} joined your goal`,
+      body: `“${res.goal.title}” now has a new teammate.`,
+      url: `/together/${res.goalId}?tab=people`,
+      goalId: res.goalId,
+    });
   }
   return { goalId: res.goalId, joined: res.joined };
 }
@@ -838,7 +873,7 @@ export async function getSharedGoalDetail(userId: string, goalId: string, today:
   const bits = await loadGoalBits([goalId]);
   const [card] = buildCards([{ goal, role }], bits.people, bits.milestones, bits.tasks, today, now);
   const showAllTasks = goal.visibility === "everyone" || role !== "member";
-  const [taskRows, snapshots, invites] = await Promise.all([
+  const [taskRows, snapshots, invites, mine] = await Promise.all([
     db()
       .select({ task: s.tasks, ownerName: s.users.name })
       .from(s.tasks)
@@ -860,6 +895,7 @@ export async function getSharedGoalDetail(userId: string, goalId: string, today:
           .where(and(eq(s.goalInvitations.goalId, goalId), eq(s.goalInvitations.status, "pending"), gt(s.goalInvitations.expiresAt, now)))
           .orderBy(desc(s.goalInvitations.createdAt))
       : Promise.resolve([]),
+    participantRow(db(), goalId, userId),
   ]);
   return {
     ...card!,
@@ -877,6 +913,7 @@ export async function getSharedGoalDetail(userId: string, goalId: string, today:
       mine: r.task.userId === userId,
     })),
     tasksHidden: !showAllTasks,
+    muted: mine?.muted ?? false,
     snapshots: snapshots.map((x) => ({ ...x.snapshot, byName: x.byName })),
     invites: invites.map((x) => ({
       id: x.invite.id,

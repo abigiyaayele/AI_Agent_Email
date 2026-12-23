@@ -28,6 +28,7 @@ export function describeActivity(kind: ActivityKind, payload: Payload): string {
       return `added ${what}`;
     }
     case "milestone_reached":
+      if (payload.objective) return title ? `hit the monthly objective “${title}”` : "hit a monthly objective";
       return title ? `reached the milestone “${title}”` : "reached a milestone";
     case "progress_updated": {
       const from = num(payload.from);

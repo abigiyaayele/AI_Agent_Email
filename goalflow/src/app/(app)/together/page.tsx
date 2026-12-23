@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, Heart, Mail, Plus, Users } from "lucide-react";
 import { PersonalGoalTile, SharedGoalTile } from "@/components/together/visuals";
 import { Card, EmptyState, LinkButton, PageHeader, Stat } from "@/components/ui";
+import { findTemplate } from "@/lib/domain/goal-templates";
 import { todayIn } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
 import { loadGoalForest } from "@/server/services/goals";
@@ -25,12 +26,7 @@ function Section({ title, icon, children, count }: { title: string; icon?: React
   );
 }
 
-const EXAMPLES = [
-  { kind: "couple", title: "Save $5,000 together in 12 months" },
-  { kind: "couple", title: "Read the Bible together every day" },
-  { kind: "shared", title: "Read 12 books this year" },
-  { kind: "shared", title: "Finish a 90-day fitness challenge" },
-];
+const EXAMPLES = ["first-home", "bible-year", "reading-challenge", "couple-5k"].map((id) => findTemplate(id)!);
 
 export default async function TogetherPage() {
   const { user, prefs } = await requireAuth();
@@ -81,7 +77,15 @@ export default async function TogetherPage() {
         <Stat label="Goals in progress" value={openShared.length + personal.length} hint={`${openShared.length} shared · ${personal.length} personal`} />
         <Stat label="People you work with" value={new Set(openShared.flatMap((c) => c.people.map((p) => p.userId)).filter((id) => id !== user.id)).size} />
         <Stat label="Average progress" value={`${avg}%`} />
-        <Stat label="Shared goals completed" value={completed} />
+        <Stat
+          label="Shared goals completed"
+          value={completed}
+          hint={
+            <Link href="/together/history" className="text-accent hover:underline">
+              See history
+            </Link>
+          }
+        />
       </div>
 
       {openShared.length === 0 ? (
@@ -105,9 +109,9 @@ export default async function TogetherPage() {
           </div>
           <ul className="mt-4 grid gap-2 sm:grid-cols-2">
             {EXAMPLES.map((e) => (
-              <li key={e.title}>
+              <li key={e.id}>
                 <Link
-                  href={`/together/new?kind=${e.kind}&title=${encodeURIComponent(e.title)}`}
+                  href={`/together/new?template=${e.id}`}
                   className="flex items-center gap-2 rounded-lg border border-border p-2.5 text-sm hover:bg-surface-2"
                 >
                   {e.kind === "couple" ? <Heart size={14} className="text-muted" aria-hidden /> : <Users size={14} className="text-muted" aria-hidden />}

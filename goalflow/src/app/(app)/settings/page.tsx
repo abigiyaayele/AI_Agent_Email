@@ -16,6 +16,10 @@ import { PushToggle } from "@/components/push-toggle";
 import { DisconnectAppButton } from "@/components/settings/connected-apps";
 import { mcpResource } from "@/server/oauth/config";
 import { listConnectedApps } from "@/server/oauth/service";
+import { COLLAB_EVENTS, COLLAB_EVENT_LABEL, COLLAB_FREQUENCIES, COLLAB_FREQUENCY_LABEL, COLLAB_DAILY_CAP } from "@/lib/constants";
+import { frequencyFor } from "@/lib/domain/collab-notify";
+import { getCollabPreferences, pendingDigestCount } from "@/server/services/collab-notify";
+import { saveCollabPreferencesAction } from "@/server/actions/together";
 
 export const metadata = { title: "Settings" };
 
@@ -35,7 +39,7 @@ function DayChecks({ name, selected }: { name: string; selected: number[] }) {
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
   const { user, prefs } = await requireAuth();
   const { welcome } = await searchParams;
-  const [schedules, apps] = await Promise.all([listSchedules(user.id), listConnectedApps(user.id)]);
+  const [schedules, apps, collabPrefs, waiting] = await Promise.all([listSchedules(user.id), listConnectedApps(user.id), getCollabPreferences(user.id), pendingDigestCount(user.id)]);
   const zones = Intl.supportedValuesOf("timeZone");
   const f = features();
 
@@ -224,6 +228,37 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           notifications can arrive when the browser is closed only if the server has VAPID keys and a scheduler runs; even
           then delivery depends on the device and OS and is not guaranteed. Use email for a second channel.
         </p>
+      </Card>
+
+      <Card id="shared-notifications">
+        <CardHeader
+          title="Shared goal notifications"
+          subtitle={`Choose what reaches you right away and what waits for one daily summary, sent after ${prefs.dailyReviewTime}.`}
+        />
+        <ActionForm action={saveCollabPreferencesAction} className="space-y-4">
+          <div className="divide-y divide-border">
+            {COLLAB_EVENTS.map((e) => (
+              <div key={e} className="grid items-center gap-1.5 py-2 sm:grid-cols-[1fr_11rem] sm:gap-4">
+                <label htmlFor={`collab-${e}`} className="text-sm">
+                  {COLLAB_EVENT_LABEL[e]}
+                </label>
+                <Select id={`collab-${e}`} name={e} defaultValue={frequencyFor(collabPrefs, e)}>
+                  {COLLAB_FREQUENCIES.map((f) => (
+                    <option key={f} value={f}>
+                      {COLLAB_FREQUENCY_LABEL[f]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-muted">
+            Push and email wait until your quiet hours ({prefs.sleepStart} to {prefs.sleepEnd}) are over; the inbox updates at once. After {COLLAB_DAILY_CAP} instant
+            notifications in a day, the rest go into the summary. You can also mute a single goal from its People tab.
+            {waiting ? ` ${waiting} update${waiting === 1 ? " is" : "s are"} waiting for your next summary.` : ""}
+          </p>
+          <SubmitButton>Save notification choices</SubmitButton>
+        </ActionForm>
       </Card>
 
       <Card>

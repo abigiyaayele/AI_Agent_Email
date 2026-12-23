@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import { reportError } from "@/server/monitoring/report";
 import { purgeOAuth } from "@/server/oauth/service";
 import { purgeMcpTokens } from "@/server/services/mcp-tokens";
+import { runCollabJobs } from "@/server/services/goal-progress";
 import { processDueReminders } from "@/server/services/reminders";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,9 @@ async function handle(req: NextRequest) {
     const created = await processDueReminders({ limit: 500 });
     await purgeMcpTokens();
     await purgeOAuth();
-    return NextResponse.json({ ok: true, fired: created.length });
+    // Shared goals: held-back pushes, daily summaries and the daily progress snapshot.
+    const collab = await runCollabJobs();
+    return NextResponse.json({ ok: true, fired: created.length, collab });
   } catch (err) {
     await reportError(err, { source: "cron:reminders", route: "/api/cron/reminders" });
     return NextResponse.json({ ok: false, error: "Reminder dispatch failed" }, { status: 500 });
