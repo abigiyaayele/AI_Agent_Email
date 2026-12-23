@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import { AlertTriangle, CalendarClock, Flame } from "lucide-react";
-import { CheckButton } from "@/components/habits/habit-client";
+import { HabitLogControl } from "@/components/habits/habit-client";
+import { logInfo } from "@/components/habits/habit-bits";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, ProgressBar, Stat } from "@/components/ui";
 import { PaceBadge } from "@/components/goals/goal-bits";
 import { DayTimeline, type TimelineItem } from "@/components/planner/timeline";
@@ -56,7 +57,9 @@ export default async function DashboardPage() {
     buildTimesheet(user.id, tz, eachDate(week.start, week.end), now),
     listHabits(user.id, today, prefs.weekStartsOn),
   ]);
-  const todayHabits = habits.filter((h) => h.dueToday || h.doneToday);
+  const todayHabits = habits.filter((h) => h.dueToday || (h.doneToday && h.habit.kind === "build"));
+  // Habits to quit are listed after the rest: there is nothing to do, only a slip to log.
+  const quitHabits = habits.filter((h) => h.habit.kind === "quit" && h.habit.startDate <= today);
 
   const open = rows.filter((r) => r.task.status !== "done" && r.task.status !== "deferred");
   const done = rows.filter((r) => r.task.status === "done");
@@ -213,18 +216,18 @@ export default async function DashboardPage() {
               subtitle={todayHabits.length ? `${todayHabits.filter((h) => h.doneToday).length} of ${todayHabits.length} done` : undefined}
               action={<Link href="/habits" className="text-sm text-muted hover:underline">Habits →</Link>}
             />
-            {todayHabits.length ? (
+            {todayHabits.length || quitHabits.length ? (
               <ul className="space-y-2">
-                {todayHabits.map((h) => (
+                {[...todayHabits, ...quitHabits].map((h) => (
                   <li key={h.habit.id} className="flex items-center gap-3">
-                    <CheckButton size="sm" habitId={h.habit.id} title={h.habit.title} date={today} done={h.doneToday} />
-                    <Link href={`/habits/${h.habit.id}`} className={h.doneToday ? "flex-1 truncate text-sm text-muted hover:underline" : "flex-1 truncate text-sm hover:underline"}>
+                    <HabitLogControl size="sm" info={logInfo(h.habit)} date={today} done={h.doneToday} value={h.todayValue} />
+                    <Link href={`/habits/${h.habit.id}`} className={h.doneToday && h.habit.kind === "build" ? "flex-1 truncate text-sm text-muted hover:underline" : "flex-1 truncate text-sm hover:underline"}>
                       {h.habit.title}
                     </Link>
                     {h.streak.current ? (
-                      <span className="flex items-center gap-0.5 text-xs text-warn tabular-nums" title={`${h.streak.current} ${h.streak.unit} streak`}>
+                      <span className="flex items-center gap-0.5 text-xs text-warn tabular-nums" title={h.habit.kind === "quit" ? `${h.streak.current} days clean` : `${h.streak.current} ${h.streak.unit} streak`}>
                         <Flame size={12} aria-hidden /> {h.streak.current}
-                        <span className="sr-only"> {h.streak.unit} streak</span>
+                        <span className="sr-only">{h.habit.kind === "quit" ? " days clean" : ` ${h.streak.unit} streak`}</span>
                       </span>
                     ) : null}
                   </li>

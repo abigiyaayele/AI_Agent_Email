@@ -5,9 +5,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { todayIn } from "@/lib/domain/periods";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
-import { CheckinSchema, HabitSchema } from "@/lib/validation/habit";
+import { CheckinSchema, HabitSchema, type CheckinInput } from "@/lib/validation/habit";
 import { requireAuth } from "@/server/auth/session";
-import { createHabit, deleteHabit, HabitError, setCheckin, setHabitArchived, updateHabit } from "@/server/services/habits";
+import { createHabit, deleteHabit, HabitError, logHabit, setHabitArchived, updateHabit } from "@/server/services/habits";
 
 const id = z.string().uuid();
 
@@ -37,10 +37,11 @@ export async function createHabitAction(_prev: unknown, fd: FormData): Promise<A
 
 export async function updateHabitAction(habitId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
   const { user } = await requireAuth();
-  const parsed = HabitSchema.safeParse(formToObject(fd));
+  const form = formToObject(fd);
+  const parsed = HabitSchema.safeParse(form);
   if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
   try {
-    await updateHabit(user.id, id.parse(habitId), parsed.data);
+    await updateHabit(user.id, id.parse(habitId), parsed.data, { resetLogs: form.resetLogs === "on" });
   } catch (err) {
     return habitError(err);
   }
@@ -48,12 +49,14 @@ export async function updateHabitAction(habitId: string, _prev: unknown, fd: For
   return { ok: true, message: "Habit saved." };
 }
 
-export async function setCheckinAction(input: { habitId: string; date: string; done: boolean }): Promise<ActionResult> {
+/** Log a day: `{ done }`, `{ value }` (the day's total) or `{ add }`. */
+export async function setCheckinAction(input: CheckinInput): Promise<ActionResult> {
   const { user, prefs } = await requireAuth();
   const parsed = CheckinSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Invalid check-in." };
+  if (!parsed.success) return { ok: false, error: "Invalid entry." };
+  const { habitId, date, ...log } = parsed.data;
   try {
-    await setCheckin(user.id, parsed.data.habitId, parsed.data.date, parsed.data.done, todayIn(prefs.timezone));
+    await logHabit(user.id, habitId, date, log, todayIn(prefs.timezone));
   } catch (err) {
     return habitError(err);
   }

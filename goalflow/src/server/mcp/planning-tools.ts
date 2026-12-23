@@ -4,6 +4,8 @@ import { PRIORITY_RANK, type TaskStatus } from "@/lib/constants";
 import { addDays, dayBounds, eachDate, formatInstant, instantToLocal, localToInstant, todayIn } from "@/lib/domain/periods";
 import { commitmentsOn, dailyCapacityMinutes, findFreeSlot, overlaps, plannedMinutes, proposeRebalance, workloadByDay, type Interval } from "@/lib/domain/scheduling";
 import { isoDate } from "@/lib/validation/common";
+import { MAX_HABIT_VALUE } from "@/lib/validation/habit";
+import { entryMet, formatHabitValue } from "@/lib/domain/habits";
 import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { createSuggestion, type ScheduleMove } from "@/server/services/suggestions";
@@ -46,7 +48,16 @@ export const RescheduleInput = z.object({
 export const HabitCheckinInput = z.object({
   habitId: z.string().uuid(),
   date: isoDate.optional().describe("Local date. Defaults to today. Future days are not allowed."),
-  done: z.boolean().default(true).describe("false proposes removing a check-in."),
+  done: z
+    .boolean()
+    .default(true)
+    .describe("false proposes removing a check-in. For a habit to quit (kind \"quit\"), false logs a slip and true clears one."),
+  value: z
+    .number()
+    .min(0)
+    .max(MAX_HABIT_VALUE)
+    .optional()
+    .describe("For amount or duration habits: the day's new total, in the habit's unit (minutes for duration). Add to todayTotal from list_habits when the person reports more of it. Leave out for done-or-not habits."),
 });
 
 type Requested = { taskId: string; toDate: string; toTime: string | null; reason: string };
@@ -299,14 +310,44 @@ export async function proposeHabitCheckin(ctx: ToolContext, input: z.infer<typeo
   if (date > today) throw new ToolInputError("A day that hasn't happened yet can't be checked in.");
   if (date < h.startDate) throw new ToolInputError("That day is before the habit started.");
   const [existing] = await db()
-    .select({ id: s.habitCheckins.id })
+    .select({ id: s.habitCheckins.id, value: s.habitCheckins.value })
     .from(s.habitCheckins)
     .where(and(eq(s.habitCheckins.habitId, h.id), eq(s.habitCheckins.userId, ctx.userId), eq(s.habitCheckins.date, date)));
-  if (Boolean(existing) === input.done) return { status: "nothing_to_change" as const, message: input.done ? "That day is already checked in." : "That day has no check-in." };
+  const day = date === today ? "today" : date;
+  if (input.value !== undefined) {
+    if (h.measure === "check") throw new ToolInputError("This habit is logged as done or not; leave out value.");
+    const value = Math.round(input.value * 100) / 100;
+    if ((existing?.value ?? (h.kind === "build" ? null : 0)) === value) return { status: "nothing_to_change" as const, message: `That day is already logged as ${formatHabitValue(h, value)}.` };
+    const amount = formatHabitValue(h, value);
+    const row = await createSuggestion(ctx.userId, {
+      kind: "habit_checkin",
+      title: `Log ${amount} for “${h.title}” ${day === "today" ? "today" : `on ${day}`}`,
+      payload: { habitId: h.id, habitTitle: h.title, date, done: true, value, valueLabel: amount, previousLabel: existing?.value != null ? formatHabitValue(h, existing.value) : null },
+      source,
+    });
+    return result(row, { habit: h.title, date, value, unit: h.measure === "duration" ? "minutes" : h.unit });
+  }
+  if (h.measure !== "check" && h.kind === "quit" && !input.done)
+    throw new ToolInputError(`This habit has a daily limit in ${h.measure === "duration" ? "minutes" : h.unit}. Pass value: the day's new total.`);
+  // For a habit to quit, "done" is a clean day and a stored row is the slip. A measured habit you
+  // build is done once the day's total reaches its target; done without a value logs the target.
+  const isGood = entryMet(h, existing ? existing.value : undefined);
+  if (isGood === input.done) {
+    const message = h.kind === "quit" ? (input.done ? "That day has no slip logged." : "A slip is already logged for that day.") : input.done ? "That day is already checked in." : "That day has no check-in.";
+    return { status: "nothing_to_change" as const, message };
+  }
+  const verb = h.kind === "quit" ? (input.done ? "Clear the slip for" : "Log a slip for") : input.done ? "Check in" : "Remove check-in for";
   const row = await createSuggestion(ctx.userId, {
     kind: "habit_checkin",
-    title: `${input.done ? "Check in" : "Remove check-in for"} “${h.title}” on ${date === today ? "today" : date}`,
-    payload: { habitId: h.id, habitTitle: h.title, date, done: input.done },
+    title: `${verb} “${h.title}” ${day === "today" ? "today" : `on ${day}`}`,
+    payload: {
+      habitId: h.id,
+      habitTitle: h.title,
+      date,
+      done: input.done,
+      quit: h.kind === "quit",
+      ...(h.measure !== "check" && h.kind === "build" && input.done ? { value: h.target ?? 0, valueLabel: formatHabitValue(h, h.target ?? 0) } : {}),
+    },
     source,
   });
   return result(row, { habit: h.title, date, done: input.done });

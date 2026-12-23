@@ -4,6 +4,7 @@ import type { SuggestionKind, SuggestionStatus } from "@/lib/constants";
 import type { DraftPlan } from "@/lib/domain/breakdown";
 import { PRIORITIES } from "@/lib/constants";
 import { isoDate } from "@/lib/validation/common";
+import { MAX_HABIT_VALUE } from "@/lib/validation/habit";
 import { ApplyPlanSchema, type ApplyPlan } from "@/lib/validation/goal";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
@@ -11,7 +12,7 @@ import { audit } from "./audit";
 import { applyPlan } from "./goals";
 import { todayIn } from "@/lib/domain/periods";
 import { getPreferences } from "./account";
-import { setCheckin } from "./habits";
+import { logHabit } from "./habits";
 import { insertQuickTask, moveTaskInTx } from "./tasks";
 
 /**
@@ -99,6 +100,12 @@ export const HabitCheckinPayloadSchema = z.object({
   habitTitle: z.string().max(300),
   date: isoDate,
   done: z.boolean(),
+  /** For amount/duration habits: the day's new total. */
+  value: z.number().min(0).max(MAX_HABIT_VALUE).optional(),
+  valueLabel: z.string().max(100).optional(),
+  previousLabel: z.string().max(100).nullable().optional(),
+  /** The habit is one to quit: done false is a slip. */
+  quit: z.boolean().optional(),
 });
 export type HabitCheckinPayload = z.infer<typeof HabitCheckinPayloadSchema>;
 
@@ -220,7 +227,7 @@ export async function acceptSuggestion(userId: string, id: string, tz: string, e
     } else if (row.kind === "habit_checkin") {
       const p = habitCheckinPayload(row);
       const prefs = await getPreferences(userId);
-      await setCheckin(userId, p.habitId, p.date, p.done, todayIn(prefs.timezone), tx);
+      await logHabit(userId, p.habitId, p.date, p.value !== undefined ? { value: p.value } : { done: p.done }, todayIn(prefs.timezone), tx);
       result = { kind: "habit_checkin", habitId: p.habitId, date: p.date, done: p.done };
     } else if (row.kind === "tasks") {
       const { tasks } = tasksPayload(row);

@@ -68,7 +68,20 @@ export function SuggestionCard({ row, stay = false }: { row: AiSuggestion; stay?
       const p = habitCheckinPayload(row);
       body = (
         <p className="mt-2 text-sm">
-          {p.done ? "Mark" : "Unmark"} <span className="font-medium">{p.habitTitle}</span> as done on {p.date}.
+          {p.valueLabel ? (
+            <>
+              Log <span className="font-medium">{p.valueLabel}</span> for <span className="font-medium">{p.habitTitle}</span> on {p.date}
+              {p.previousLabel ? ` (now ${p.previousLabel})` : ""}.
+            </>
+          ) : p.quit ? (
+            <>
+              {p.done ? "Clear the slip logged for" : "Log a slip for"} <span className="font-medium">{p.habitTitle}</span> on {p.date}.
+            </>
+          ) : (
+            <>
+              {p.done ? "Mark" : "Unmark"} <span className="font-medium">{p.habitTitle}</span> as done on {p.date}.
+            </>
+          )}
         </p>
       );
     } else {

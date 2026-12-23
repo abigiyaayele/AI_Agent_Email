@@ -6,7 +6,7 @@ import * as s from "@/server/db/schema";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import type { PreferencesSchema, RegisterSchema, ScheduleSchema } from "@/lib/validation/account";
 import { audit } from "./audit";
-import { syncSystemReminders } from "./reminders";
+import { syncAllHabitReminders, syncSystemReminders } from "./reminders";
 import { handOverSharedGoals } from "./shared-goals";
 
 export class AccountError extends Error {}
@@ -54,6 +54,7 @@ export async function updatePreferences(userId: string, input: z.infer<typeof Pr
       .returning();
     // Review/planning reminder times depend on preferences; recompute their next fire time.
     await syncSystemReminders(tx, userId, prefs!);
+    await syncAllHabitReminders(tx, userId, prefs!);
     await audit(tx, userId, "preferences", null, "preferences.updated", { timezone: input.timezone });
     return prefs!;
   });

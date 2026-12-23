@@ -41,8 +41,9 @@ export async function acceptSuggestionAction(suggestionId: string): Promise<Acti
     }
     if (res.kind === "habit_checkin") {
       revalidatePath("/habits", "layout");
+      revalidatePath("/dashboard");
       revalidatePath("/today");
-      return { ok: true, data: { href: `/habits/${res.habitId}` }, message: res.done ? "Habit checked in." : "Check-in removed." };
+      return { ok: true, data: { href: `/habits/${res.habitId}` }, message: "Habit log saved." };
     }
     if (res.kind !== "goal_plan") throw new Error("unreachable");
     revalidatePath("/goals", "layout");

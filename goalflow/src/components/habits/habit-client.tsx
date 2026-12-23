@@ -1,12 +1,12 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
-import { Check, Plus } from "lucide-react";
+import { Check, Minus, Plus, ShieldCheck, ShieldX } from "lucide-react";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ActionForm, FieldError, SubmitButton } from "@/components/ui/action-form";
 import { ConfirmButton, Dialog } from "@/components/ui/dialog";
-import { HABIT_FREQUENCIES, HABIT_FREQUENCY_LABEL, type HabitFrequency } from "@/lib/constants";
-import type { DayState } from "@/lib/domain/habits";
+import { HABIT_FREQUENCIES, HABIT_FREQUENCY_LABEL, HABIT_MEASURES, HABIT_MEASURE_LABEL, type HabitFrequency, type HabitKind, type HabitMeasure } from "@/lib/constants";
+import { formatHabitValue, formatProgress, type DayState } from "@/lib/domain/habits";
 import { WEEKDAYS } from "@/lib/format";
 import type { ActionResult } from "@/lib/validation/common";
 import { archiveHabitAction, createHabitAction, deleteHabitAction, setCheckinAction, updateHabitAction } from "@/server/actions/habits";
@@ -14,6 +14,11 @@ import { archiveHabitAction, createHabitAction, deleteHabitAction, setCheckinAct
 export type HabitFormValues = {
   title: string;
   description: string;
+  kind: HabitKind;
+  measure: HabitMeasure;
+  target: number | null;
+  unit: string;
+  reminderTime: string | null;
   frequency: HabitFrequency;
   daysOfWeek: number[];
   timesPerWeek: number;
@@ -23,25 +28,86 @@ export type HabitFormValues = {
 
 type GoalOpt = { id: string; title: string };
 
-function HabitForm({ action, defaults, goals, submitLabel, onDone }: { action: (prev: unknown, fd: FormData) => Promise<ActionResult | null>; defaults: HabitFormValues; goals: GoalOpt[]; submitLabel: string; onDone: () => void }) {
+function HabitForm({ action, defaults, goals, submitLabel, onDone, editing }: { action: (prev: unknown, fd: FormData) => Promise<ActionResult | null>; defaults: HabitFormValues; goals: GoalOpt[]; submitLabel: string; onDone: () => void; editing?: boolean }) {
   const [frequency, setFrequency] = useState<HabitFrequency>(defaults.frequency);
+  const [kind, setKind] = useState<HabitKind>(defaults.kind);
+  const [measure, setMeasure] = useState<HabitMeasure>(defaults.measure);
+  const reshaped = editing && (kind !== defaults.kind || measure !== defaults.measure);
+  const quit = kind === "quit";
   return (
     <ActionForm action={action} className="space-y-4" onSuccess={onDone}>
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Type</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ["build", "Build", "Something to do more of"],
+              ["quit", "Quit", "Something to stop or cut back"],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label key={value} className="cursor-pointer">
+              <input
+                type="radio"
+                name="kind"
+                value={value}
+                checked={kind === value}
+                onChange={() => {
+                  setKind(value);
+                  if (value === "quit" && frequency === "weekly") setFrequency("daily");
+                }}
+                className="peer sr-only"
+              />
+              <span className="block rounded-lg border border-border px-3 py-2 text-sm peer-checked:border-accent peer-checked:bg-accent-soft peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
+                <span className="block font-medium">{label}</span>
+                <span className="block text-xs text-muted">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <Field label="Habit" htmlFor="habit-title">
-        <Input id="habit-title" name="title" defaultValue={defaults.title} required placeholder="e.g. Read for 20 minutes" />
+        <Input id="habit-title" name="title" defaultValue={defaults.title} required placeholder={quit ? "e.g. Late-night snacks" : "e.g. Read for 20 minutes"} />
         <FieldError name="title" />
       </Field>
       <Field label="Notes" htmlFor="habit-description" hint="Optional. Why it matters, or what counts as done.">
         <Textarea id="habit-description" name="description" rows={2} defaultValue={defaults.description} />
       </Field>
+      <Field label="Track it by" htmlFor="habit-measure">
+        <Select id="habit-measure" name="measure" value={measure} onChange={(e) => setMeasure(e.target.value as HabitMeasure)}>
+          {HABIT_MEASURES.map((m) => (
+            <option key={m} value={m}>
+              {quit && m === "check" ? "Slips (log a day when it happens)" : HABIT_MEASURE_LABEL[m]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {measure !== "check" ? (
+        <div className="grid grid-cols-2 gap-4">
+          <Field
+            label={quit ? (measure === "duration" ? "Daily limit (minutes)" : "Daily limit") : measure === "duration" ? "Minutes a day" : "Daily target"}
+            htmlFor="habit-target"
+            hint={quit ? "Days at or under the limit count as clean. 0 means none at all." : undefined}
+          >
+            <Input id="habit-target" name="target" type="number" min={quit ? 0 : 0.01} max={100000} step="any" defaultValue={defaults.target ?? ""} required className="w-28" />
+            <FieldError name="target" />
+          </Field>
+          {measure === "amount" ? (
+            <Field label="Unit" htmlFor="habit-unit">
+              <Input id="habit-unit" name="unit" defaultValue={defaults.unit} maxLength={30} required placeholder={quit ? "e.g. coffees" : "e.g. glasses"} />
+              <FieldError name="unit" />
+            </Field>
+          ) : null}
+        </div>
+      ) : null}
       <Field label="How often" htmlFor="habit-frequency">
         <Select id="habit-frequency" name="frequency" value={frequency} onChange={(e) => setFrequency(e.target.value as HabitFrequency)}>
-          {HABIT_FREQUENCIES.map((f) => (
+          {HABIT_FREQUENCIES.filter((f) => !quit || f !== "weekly").map((f) => (
             <option key={f} value={f}>
               {HABIT_FREQUENCY_LABEL[f]}
             </option>
           ))}
         </Select>
+        <FieldError name="frequency" />
       </Field>
       {frequency === "specific_days" ? (
         <fieldset>
@@ -82,6 +148,21 @@ function HabitForm({ action, defaults, goals, submitLabel, onDone }: { action: (
           <FieldError name="goalId" />
         </Field>
       </div>
+      <Field label="Daily reminder" htmlFor="habit-reminder" hint={frequency === "specific_days" ? "Sent on the chosen days, unless it's already done." : "Optional. Skipped on days it's already done."}>
+        <Input id="habit-reminder" name="reminderTime" type="time" defaultValue={defaults.reminderTime ?? ""} className="w-36" />
+        <FieldError name="reminderTime" />
+      </Field>
+      {reshaped ? (
+        <div className="rounded-lg border border-warn/40 bg-warn-soft p-3 text-sm">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" name="resetLogs" className="mt-1" />
+            <span>
+              <span className="font-medium">Clear its history.</span> Earlier logs mean something else once the type or tracking changes, so they are removed.
+            </span>
+          </label>
+          <FieldError name="resetLogs" />
+        </div>
+      ) : null}
       <div className="flex justify-end">
         <SubmitButton>{submitLabel}</SubmitButton>
       </div>
@@ -99,7 +180,7 @@ export function NewHabitButton({ today, goals, label = "New habit", variant = "p
       <Dialog open={open} onClose={() => setOpen(false)} title="New habit">
         <HabitForm
           action={createHabitAction}
-          defaults={{ title: "", description: "", frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5], timesPerWeek: 3, startDate: today, goalId: null }}
+          defaults={{ title: "", description: "", kind: "build", measure: "check", target: null, unit: "", reminderTime: null, frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5], timesPerWeek: 3, startDate: today, goalId: null }}
           goals={goals}
           submitLabel="Add habit"
           onDone={() => setOpen(false)}
@@ -117,7 +198,7 @@ export function EditHabitButton({ habitId, defaults, goals }: { habitId: string;
         Edit
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Edit habit">
-        <HabitForm action={updateHabitAction.bind(null, habitId)} defaults={defaults} goals={goals} submitLabel="Save" onDone={() => setOpen(false)} />
+        <HabitForm editing action={updateHabitAction.bind(null, habitId)} defaults={defaults} goals={goals} submitLabel="Save" onDone={() => setOpen(false)} />
       </Dialog>
     </>
   );
@@ -166,6 +247,175 @@ export function CheckButton({ habitId, title, date, done: initial, size = "md" }
   );
 }
 
+/** What the logging controls need to know about a habit. */
+export type HabitLogInfo = { habitId: string; title: string; kind: HabitKind; measure: HabitMeasure; target: number | null; unit: string };
+
+const QUICK_ADD: Record<"amount" | "duration", number[]> = { amount: [1, 2, 5], duration: [5, 10, 15, 30] };
+
+/** Set a day's total for an amount or time habit: type it, or tap a quick add. */
+export function LogDialog({ info, date, dateLabel, value, open, onClose }: { info: HabitLogInfo; date: string; dateLabel: string; value: number | null; open: boolean; onClose: () => void }) {
+  const [draft, setDraft] = useState(value === null ? "" : String(value));
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const measure = info.measure === "duration" ? "duration" : "amount";
+  const unit = info.measure === "duration" ? "minutes" : info.unit;
+  const save = (v: number | null) =>
+    start(async () => {
+      setError(null);
+      const res = await setCheckinAction({ habitId: info.habitId, date, value: v });
+      if (res.ok) onClose();
+      else setError(res.error);
+    });
+  const n = draft === "" ? 0 : Number(draft);
+  return (
+    <Dialog open={open} onClose={onClose} title={`Log ${info.title}`}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft === "") save(null);
+          else if (Number.isFinite(n) && n >= 0) save(n);
+          else setError("Enter a number of 0 or more.");
+        }}
+      >
+        <p className="text-sm text-muted">
+          {dateLabel}. {info.kind === "quit" ? `Limit: ${formatHabitValue(info, info.target ?? 0)} a day.` : `Target: ${formatHabitValue(info, info.target ?? 0)} a day.`}
+        </p>
+        <Field label={`Total for the day (${unit})`} htmlFor={`log-${info.habitId}-${date}`}>
+          <Input id={`log-${info.habitId}-${date}`} type="number" min={0} max={100000} step="any" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} className="w-32" autoFocus />
+        </Field>
+        <div className="flex flex-wrap gap-1.5" aria-label="Quick add">
+          {QUICK_ADD[measure].map((q) => (
+            <Button key={q} type="button" size="sm" variant="ghost" onClick={() => setDraft(String(Math.round(((Number(draft) || 0) + q) * 100) / 100))}>
+              +{q}
+              {info.measure === "duration" ? " min" : ""}
+            </Button>
+          ))}
+          {info.kind === "build" && info.target ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(String(info.target))}>
+              Hit target
+            </Button>
+          ) : null}
+        </div>
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-between gap-2">
+          <Button type="button" size="sm" variant="ghost" disabled={pending || value === null} onClick={() => save(null)}>
+            Clear day
+          </Button>
+          <Button type="submit" size="sm" variant="primary" disabled={pending}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Round progress control for amount/time habits: "+" adds one unit (amounts) or opens the log (time). */
+function AmountControl({ info, date, value, size }: { info: HabitLogInfo; date: string; value: number; size: "sm" | "md" }) {
+  const [shown, setShown] = useOptimistic(value);
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const target = info.target ?? 0;
+  const quit = info.kind === "quit";
+  const met = quit ? shown <= target : shown >= target;
+  const over = quit && !met;
+  const pct = quit ? (target ? Math.min(1, shown / target) : shown ? 1 : 0) : target ? Math.min(1, shown / target) : 0;
+  const color = over ? "var(--color-danger)" : met && !quit ? "var(--color-ok)" : quit ? "var(--color-warn)" : "var(--color-accent)";
+  const step = (delta: number) =>
+    start(async () => {
+      setError(null);
+      setShown(Math.max(0, shown + delta));
+      const res = await setCheckinAction({ habitId: info.habitId, date, add: delta });
+      if (!res.ok) setError(res.error);
+    });
+  const label = `${formatHabitValue(info, shown)} of ${quit ? "at most " : ""}${formatHabitValue(info, target)}`;
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => (info.measure === "amount" ? step(1) : setOpen(true))}
+        aria-label={info.measure === "amount" ? `Add 1 ${info.unit} to ${info.title} today (${label})` : `Log time for ${info.title} today (${label})`}
+        className={cn("relative inline-flex shrink-0 items-center justify-center rounded-full", size === "sm" ? "h-8 w-8" : "h-10 w-10")}
+        style={{ background: `conic-gradient(${color} ${pct * 360}deg, var(--color-border) 0deg)` }}
+      >
+        <span className={cn("inline-flex items-center justify-center rounded-full bg-surface", size === "sm" ? "h-6 w-6" : "h-8 w-8")}>
+          {met && !quit ? <Check size={size === "sm" ? 14 : 18} strokeWidth={3} className="text-ok" aria-hidden /> : <Plus size={size === "sm" ? 14 : 18} aria-hidden />}
+        </span>
+      </button>
+      <div className="flex flex-col">
+        <button type="button" onClick={() => setOpen(true)} className={cn("text-left text-xs tabular-nums hover:underline", over ? "text-danger" : "text-muted")} title="Set today's total">
+          {formatProgress(info, shown, " / ")}
+        </button>
+        {info.measure === "amount" && shown > 0 ? (
+          <button type="button" disabled={pending} onClick={() => step(-1)} className="inline-flex items-center gap-0.5 text-left text-[11px] text-muted hover:underline" aria-label={`Take 1 ${info.unit} off ${info.title} today`}>
+            <Minus size={10} aria-hidden /> undo 1
+          </button>
+        ) : null}
+        {error ? (
+          <p role="alert" className="max-w-40 text-xs text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      {open ? <LogDialog info={info} date={date} dateLabel="Today" value={value || null} open={open} onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/** For a habit to quit: shows the day as clean, and logs (or clears) a slip. */
+function SlipButton({ info, date, slipped: initial, size }: { info: HabitLogInfo; date: string; slipped: boolean; size: "sm" | "md" }) {
+  const [slipped, setSlipped] = useOptimistic(initial);
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const toggle = () =>
+    start(async () => {
+      setError(null);
+      setSlipped(!slipped);
+      // done true = a clean day; done false = a slip.
+      const res = await setCheckinAction({ habitId: info.habitId, date, done: slipped });
+      if (!res.ok) setError(res.error);
+    });
+  const Icon = slipped ? ShieldX : ShieldCheck;
+  return (
+    <div className="flex flex-col items-center">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-pressed={slipped}
+        aria-label={slipped ? `${info.title}: slip logged today. Select to clear it.` : `${info.title}: clean today. Select to log a slip.`}
+        title={slipped ? "Slip logged. Select to clear it." : "Clean so far. Select to log a slip."}
+        disabled={pending}
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center rounded-full border-2 transition-colors",
+          size === "sm" ? "h-8 w-8" : "h-10 w-10",
+          slipped ? "border-danger bg-danger-soft text-danger" : "border-ok text-ok hover:border-danger hover:text-danger",
+        )}
+      >
+        <Icon size={size === "sm" ? 16 : 20} aria-hidden />
+      </button>
+      {error ? (
+        <p role="alert" className="mt-1 max-w-40 text-center text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Today's control for any habit: a check, a slip toggle, or an amount/time logger. */
+export function HabitLogControl({ info, date, done, value, size = "md" }: { info: HabitLogInfo; date: string; /** Today is a good day so far. */ done: boolean; /** Today's total (amount/time habits). */ value: number | null; size?: "sm" | "md" }) {
+  if (info.measure !== "check") return <AmountControl info={info} date={date} value={value ?? 0} size={size} />;
+  if (info.kind === "quit") return <SlipButton info={info} date={date} slipped={!done} size={size} />;
+  return <CheckButton habitId={info.habitId} title={info.title} date={date} done={done} size={size} />;
+}
+
 const STATE_LABEL: Record<DayState, string> = {
   done: "done",
   missed: "missed",
@@ -175,33 +425,69 @@ const STATE_LABEL: Record<DayState, string> = {
   before_start: "before the habit started",
 };
 
-/** One toggleable day cell, used by the 7-day strip and the month calendar. */
-export function DayCell({ habitId, date, state, undone, label, today, compact }: { habitId: string; date: string; state: DayState; /** What the day shows when not checked in. */ undone: DayState; label: string; today: string; compact?: boolean }) {
+/**
+ * One day cell, used by the 7-day strip and the month calendar. Check habits toggle on a tap
+ * (a check-in, or a slip for habits to quit); amount and time habits open the log for that day.
+ */
+export function DayCell({
+  habitId,
+  date,
+  state,
+  undone,
+  label,
+  today,
+  compact,
+  info,
+  value,
+}: {
+  habitId: string;
+  date: string;
+  state: DayState;
+  /** What the day shows when it is not a good day. */
+  undone: DayState;
+  label: string;
+  today: string;
+  compact?: boolean;
+  info?: HabitLogInfo;
+  /** The day's logged total, for amount/time habits. */
+  value?: number | null;
+}) {
   const { done, pending, error, toggle } = useCheckin(habitId, state === "done");
-  const shown: DayState = done ? "done" : undone;
+  const [open, setOpen] = useState(false);
+  const measured = Boolean(info && info.measure !== "check");
+  const quit = info?.kind === "quit";
+  const shown: DayState = measured ? state : done ? "done" : undone;
   const editable = date <= today && state !== "before_start";
+  const amount = measured && value != null ? formatHabitValue(info!, value) : null;
+  const doneLabel = quit ? "clean" : STATE_LABEL.done;
+  const stateLabel = shown === "done" ? doneLabel : quit && shown === "missed" ? (measured ? "over the limit" : "slip logged") : STATE_LABEL[shown];
+  const action = measured ? ". Select to log." : quit ? (done ? ". Select to log a slip." : ". Select to clear the slip.") : done ? ". Select to undo." : ". Select to mark done.";
   return (
-    <button
-      type="button"
-      disabled={!editable || pending}
-      onClick={() => toggle(date)}
-      aria-pressed={editable ? done : undefined}
-      aria-label={`${label}: ${STATE_LABEL[shown]}${editable ? (done ? ". Select to undo." : ". Select to mark done.") : ""}`}
-      title={error ?? `${label}: ${STATE_LABEL[shown]}`}
-      className={cn(
-        "inline-flex items-center justify-center rounded-md text-xs tabular-nums transition-colors disabled:cursor-default",
-        compact ? "h-7 w-7" : "aspect-square w-full max-w-11 sm:text-sm",
-        shown === "done" && "bg-ok text-white",
-        shown === "missed" && "bg-danger-soft text-danger",
-        shown === "pending" && "border-2 border-dashed border-ok text-fg",
-        shown === "rest" && "bg-surface-2 text-muted",
-        (shown === "future" || shown === "before_start") && "text-muted/60",
-        editable && shown !== "done" && "hover:ring-2 hover:ring-ok/50",
-        error && "ring-2 ring-danger",
-      )}
-    >
-      {compact ? (shown === "done" ? <Check size={14} strokeWidth={3} aria-hidden /> : null) : Number(date.slice(8))}
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={!editable || pending}
+        onClick={() => (measured ? setOpen(true) : toggle(date))}
+        aria-pressed={editable && !measured ? done : undefined}
+        aria-label={`${label}: ${stateLabel}${amount ? `, ${amount}` : ""}${editable ? action : ""}`}
+        title={error ?? `${label}: ${stateLabel}${amount ? ` (${amount})` : ""}`}
+        className={cn(
+          "inline-flex items-center justify-center rounded-md text-xs tabular-nums transition-colors disabled:cursor-default",
+          compact ? "h-7 w-7" : "aspect-square w-full max-w-11 sm:text-sm",
+          shown === "done" && "bg-ok text-white",
+          shown === "missed" && "bg-danger-soft text-danger",
+          shown === "pending" && "border-2 border-dashed border-ok text-fg",
+          shown === "rest" && "bg-surface-2 text-muted",
+          (shown === "future" || shown === "before_start") && "text-muted/60",
+          measured && shown !== "done" && value ? "ring-1 ring-inset ring-ok/60" : null,
+          editable && shown !== "done" && "hover:ring-2 hover:ring-ok/50",
+          error && "ring-2 ring-danger",
+        )}
+      >
+        {compact ? (shown === "done" ? <Check size={14} strokeWidth={3} aria-hidden /> : null) : Number(date.slice(8))}
+      </button>
+      {open && info ? <LogDialog info={info} date={date} dateLabel={label} value={value ?? null} open={open} onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }
 

@@ -113,6 +113,7 @@ export const REMINDER_KINDS = [
   "quarterly_review",
   "half_review",
   "yearly_review",
+  "habit",
 ] as const;
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
 
@@ -133,6 +134,19 @@ export const HABIT_FREQUENCY_LABEL: Record<HabitFrequency, string> = {
   daily: "Every day",
   specific_days: "On specific days",
   weekly: "A number of times per week",
+};
+
+/** "build" habits are things to do; "quit" habits are things to avoid (a logged day is a slip). */
+export const HABIT_KINDS = ["build", "quit"] as const;
+export type HabitKind = (typeof HABIT_KINDS)[number];
+
+/** How a habit is logged: done or not, an amount in the habit's own unit, or minutes. */
+export const HABIT_MEASURES = ["check", "amount", "duration"] as const;
+export type HabitMeasure = (typeof HABIT_MEASURES)[number];
+export const HABIT_MEASURE_LABEL: Record<HabitMeasure, string> = {
+  check: "Done or not",
+  amount: "An amount (glasses, pages, km…)",
+  duration: "Time spent",
 };
 
 /** Kinds of saved proposals (see ai_suggestions). Each kind has its own accept handler. */

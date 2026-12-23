@@ -32,6 +32,8 @@ import {
   PARTICIPANT_STATUSES,
   GOAL_STATUSES,
   HABIT_FREQUENCIES,
+  HABIT_KINDS,
+  HABIT_MEASURES,
   METRIC_TYPES,
   NOTE_KINDS,
   PERIOD_TYPES,
@@ -508,6 +510,8 @@ export const reminders = pgTable(
     kind: reminderKind("kind").notNull(),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
     goalId: uuid("goal_id").references(() => goals.id, { onDelete: "cascade" }),
+    /** Set for a habit's own daily reminder (kind "habit"); the time lives on the habit. */
+    habitId: uuid("habit_id").references(() => habits.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     body: text("body").notNull().default(""),
     url: text("url"),
@@ -537,8 +541,9 @@ export const reminders = pgTable(
     uniqueIndex("reminders_system_kind_idx")
       .on(t.userId, t.kind)
       .where(
-        sql`${t.taskId} is null and ${t.goalId} is null and ${t.kind} <> 'custom'`,
+        sql`${t.taskId} is null and ${t.goalId} is null and ${t.habitId} is null and ${t.kind} <> 'custom'`,
       ),
+    uniqueIndex("reminders_habit_idx").on(t.habitId).where(sql`${t.habitId} is not null`),
   ],
 );
 
@@ -746,6 +751,19 @@ export const habits = pgTable(
       .default(sql`'{1,2,3,4,5,6,7}'::integer[]`),
     /** Check-ins needed per week; used when frequency is "weekly". */
     timesPerWeek: integer("times_per_week").notNull().default(3),
+    /** "build" (do it) or "quit" (avoid it; a logged day is a slip). */
+    kind: text("kind", { enum: HABIT_KINDS }).notNull().default("build"),
+    /** "check" (done or not), "amount" (in `unit`) or "duration" (minutes). */
+    measure: text("measure", { enum: HABIT_MEASURES }).notNull().default("check"),
+    /**
+     * Daily target for amount/duration habits you build (reach at least this), or the daily limit
+     * for ones you quit (stay at or under it). Null for "check" habits. Minutes for durations.
+     */
+    target: doublePrecision("target"),
+    /** Unit label for amount habits, e.g. "glasses". */
+    unit: text("unit").notNull().default(""),
+    /** Local "HH:MM" for a daily reminder on the habit's scheduled days; null for none. */
+    reminderTime: text("reminder_time"),
     /** First local date the habit counts from (streaks and consistency never look earlier). */
     startDate: date("start_date").notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -756,7 +774,10 @@ export const habits = pgTable(
   (t) => [index("habits_user_idx").on(t.userId, t.archivedAt)],
 );
 
-/** One row per habit per local date it was done. */
+/**
+ * One row per habit per local date that has a log: done (check habits you build), a slip (check
+ * habits you quit), or the day's total in `value` (amount and duration habits).
+ */
 export const habitCheckins = pgTable(
   "habit_checkins",
   {
@@ -768,6 +789,8 @@ export const habitCheckins = pgTable(
       .notNull()
       .references(() => habits.id, { onDelete: "cascade" }),
     date: date("date").notNull(),
+    /** The day's total for amount/duration habits (minutes for durations); null for check habits. */
+    value: doublePrecision("value"),
     createdAt: createdAt(),
   },
   (t) => [

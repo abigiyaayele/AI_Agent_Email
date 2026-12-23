@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, CardHeader, PageHeader, cn } from "@/components/ui";
 import { MarkAllRead, NotificationList, ReminderForm, ReminderList, type NotificationItem, type ReminderItem } from "@/components/notifications/inbox";
 import type { Channel } from "@/lib/constants";
+import { describeSchedule } from "@/lib/domain/habits";
 import { features } from "@/lib/env";
 import { formatInstant, todayIn } from "@/lib/domain/periods";
 import { describeRule } from "@/lib/domain/recurrence";
@@ -49,19 +50,22 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   let body: React.ReactNode;
   if (tab === "reminders") {
     const rows = await listReminders(user.id);
-    const items: ReminderItem[] = rows.map(({ reminder: r, rule, taskTitle }) => ({
+    const items: ReminderItem[] = rows.map(({ reminder: r, rule, taskTitle, habit }) => ({
       id: r.id,
       title: r.title,
       kind: r.kind,
       schedule: rule
         ? `${describeRule(rule)} at ${rule.startLocal.slice(11, 16)}`
-        : r.kind === "task_start" || r.kind === "deadline"
+        : habit
+          ? `${describeSchedule(habit)} at ${habit.reminderTime ?? "–"}, unless it's already done. Change it on the habit.`
+          : r.kind === "task_start" || r.kind === "deadline"
           ? `${r.offsetMinutes ?? 0} min before ${r.kind === "deadline" ? "deadline" : "start"}${taskTitle ? ` of “${taskTitle}”` : ""}`
           : (SYSTEM_SCHEDULE[r.kind] ?? "One-off"),
       next: r.nextFireAt ? formatInstant(r.nextFireAt, tz, "EEE d LLL, HH:mm") : null,
       active: r.active,
       channels: r.channels,
-      href: r.taskId ? `/tasks/${r.taskId}` : null,
+      href: r.taskId ? `/tasks/${r.taskId}` : r.habitId ? `/habits/${r.habitId}` : null,
+      // Habit reminders are removed by clearing the time on the habit, so they can only be paused here.
       system: r.kind !== "custom" && !r.taskId,
     }));
     body = (

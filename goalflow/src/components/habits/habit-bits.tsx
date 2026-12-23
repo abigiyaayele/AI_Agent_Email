@@ -1,6 +1,27 @@
 import { addDays, formatDate } from "@/lib/domain/periods";
-import { consistency, weekStart, type HabitRule } from "@/lib/domain/habits";
+import { consistency, isScheduledOn, weekStart, type HabitRule } from "@/lib/domain/habits";
 import { cn } from "@/components/ui";
+import type { Habit } from "@/server/db/schema";
+import type { HabitFormValues, HabitLogInfo } from "./habit-client";
+
+/** The fields the logging controls need. */
+export const logInfo = (h: Habit): HabitLogInfo => ({ habitId: h.id, title: h.title, kind: h.kind, measure: h.measure, target: h.target, unit: h.unit });
+
+/** The edit form's starting values. */
+export const formValues = (h: Habit): HabitFormValues => ({
+  title: h.title,
+  description: h.description,
+  kind: h.kind,
+  measure: h.measure,
+  target: h.target,
+  unit: h.unit,
+  reminderTime: h.reminderTime,
+  frequency: h.frequency,
+  daysOfWeek: h.daysOfWeek,
+  timesPerWeek: h.timesPerWeek,
+  startDate: h.startDate,
+  goalId: h.goalId,
+});
 
 /** Overall consistency per week across several habits, oldest week first. */
 export function weeklyConsistency(habits: { rule: HabitRule; done: Set<string> }[], today: string, weeks: number, weekStartsOn = 1) {
@@ -22,14 +43,16 @@ export function weeklyConsistency(habits: { rule: HabitRule; done: Set<string> }
  * A year-at-a-glance grid (one column per week, one row per weekday), GitHub-style. Read-only;
  * the month calendar is where days are edited.
  */
-export function YearHeatmap({ rule, done, today, weekStartsOn = 1 }: { rule: HabitRule; done: Set<string>; today: string; weekStartsOn?: number }) {
+export function YearHeatmap({ rule, done, today, weekStartsOn = 1, quit = false }: { rule: HabitRule; done: Set<string>; today: string; weekStartsOn?: number; quit?: boolean }) {
+  const yes = quit ? "clean" : "done";
+  const no = quit ? "slip" : "not done";
   const lastWeek = weekStart(today, weekStartsOn);
   const columns = Array.from({ length: 53 }, (_, i) => addDays(lastWeek, -7 * (52 - i)));
   const count = columns.reduce((n, ws) => n + Array.from({ length: 7 }, (_, d) => addDays(ws, d)).filter((d) => done.has(d)).length, 0);
   return (
     <div>
       <div className="overflow-x-auto pb-1">
-        <div className="flex gap-[3px]" role="img" aria-label={`${count} check-ins in the last 12 months`}>
+        <div className="flex gap-[3px]" role="img" aria-label={`${count} ${quit ? "clean days" : "check-ins"} in the last 12 months`}>
           {columns.map((ws) => (
             <div key={ws} className="flex flex-col gap-[3px]">
               {Array.from({ length: 7 }, (_, d) => {
@@ -39,10 +62,10 @@ export function YearHeatmap({ rule, done, today, weekStartsOn = 1 }: { rule: Hab
                 return (
                   <span
                     key={date}
-                    title={future ? undefined : `${formatDate(date, "EEE d LLL yyyy")}: ${done.has(date) ? "done" : "not done"}`}
+                    title={future ? undefined : `${formatDate(date, "EEE d LLL yyyy")}: ${done.has(date) ? yes : no}`}
                     className={cn(
                       "h-2.5 w-2.5 rounded-[2px]",
-                      future ? "bg-transparent" : done.has(date) ? "bg-ok" : before ? "bg-surface-2/50" : "bg-surface-2",
+                      future ? "bg-transparent" : done.has(date) ? "bg-ok" : before ? "bg-surface-2/50" : quit && isScheduledOn(rule, date) ? "bg-danger-soft" : "bg-surface-2",
                     )}
                   />
                 );
@@ -52,8 +75,8 @@ export function YearHeatmap({ rule, done, today, weekStartsOn = 1 }: { rule: Hab
         </div>
       </div>
       <p className="mt-2 flex items-center gap-2 text-xs text-muted">
-        <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-surface-2" /> not done
-        <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-ok" /> done · {count} check-ins in the last 12 months
+        <span className={cn("inline-block h-2.5 w-2.5 rounded-[2px]", quit ? "bg-danger-soft" : "bg-surface-2")} /> {no}
+        <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-ok" /> {yes} · {count} {quit ? "clean days" : "check-ins"} in the last 12 months
       </p>
     </div>
   );
