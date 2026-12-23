@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, register } from "./helpers";
 
@@ -40,6 +41,48 @@ test("create a couples goal, invite a partner, and they join and update progress
   await expect(page.getByRole("progressbar", { name: `${title}: 12% complete` })).toBeVisible();
   await page.goto("/together");
   await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+
+  // Shared tasks: one for the partner, one you both do; the partner ticks theirs off.
+  await page.getByRole("link", { name: new RegExp(title) }).click();
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  await expect(page.getByText("Nothing planned for this day")).toBeVisible();
+  await page.getByRole("button", { name: "Add task" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a task" });
+  await dialog.getByLabel("What needs doing?").fill("Open a joint savings account");
+  await dialog.getByRole("checkbox", { name: "Me", exact: true }).setChecked(false, { force: true });
+  await dialog.getByRole("checkbox", { name: "Partner" }).setChecked(true, { force: true });
+  await dialog.getByRole("button", { name: "Add task" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Add task" }).click();
+  await dialog.getByLabel("What needs doing?").fill("Evening walk");
+  await dialog.getByRole("button", { name: "Both of us" }).click();
+  await dialog.getByLabel("Time (optional)").fill("19:30");
+  await dialog.getByLabel("Repeats").selectOption("daily");
+  await dialog.getByRole("button", { name: "Add task" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Open a joint savings account")).toBeVisible();
+  await expect(page.getByText("Evening walk")).toBeVisible();
+  await expectNoHorizontalScroll(page);
+
+  const goalUrl = new URL(page.url()).pathname;
+  await partner.goto(`${goalUrl}?tab=tasks`);
+  await partner.getByRole("checkbox", { name: "Mark Open a joint savings account done" }).check();
+  await expect(partner.getByRole("checkbox", { name: "Mark Open a joint savings account not done" })).toBeChecked();
+  await partner.getByRole("checkbox", { name: "Mark Evening walk done" }).check();
+  await expect(partner.getByRole("checkbox", { name: "Mark Evening walk not done" })).toBeChecked();
+  // The task is the partner's own, so it is in their My Day too.
+  await partner.goto("/today");
+  await expect(partner.getByText("Open a joint savings account")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText("2 of 3 done today")).toBeVisible();
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
+  await page.getByRole("link", { name: "Week" }).click();
+  await expect(page.getByRole("region").filter({ hasText: "today" }).getByText("Evening walk")).toBeVisible();
+  const axeWeek = await new AxeBuilder({ page }).analyze();
+  expect(axeWeek.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
+  await expectNoHorizontalScroll(page);
   await partnerCtx.close();
 });
 

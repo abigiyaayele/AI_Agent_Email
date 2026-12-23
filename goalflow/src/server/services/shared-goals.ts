@@ -87,7 +87,7 @@ async function activeCount(ex: Executor, goalId: string) {
 
 // ---------------------------------------------------------------- notifications
 
-async function notify(userId: string, fireKey: string, title: string, body: string, url: string) {
+export async function notify(userId: string, fireKey: string, title: string, body: string, url: string) {
   const [n] = await db()
     .insert(s.notifications)
     .values({ userId, fireKey, title, body, url, deliveredChannels: ["in_app"] })
@@ -714,7 +714,7 @@ export type SharedGoalCard = {
   milestonesTotal: number;
 };
 
-type TaskRow = Pick<s.Task, "id" | "goalId" | "userId" | "status" | "estimatedMinutes" | "actualMinutes" | "dueAt" | "completedAt">;
+type TaskRow = Pick<s.Task, "id" | "goalId" | "userId" | "status" | "estimatedMinutes" | "actualMinutes" | "dueAt" | "completedAt" | "completedBy">;
 
 function buildCards(
   rows: { goal: s.Goal; role: ParticipantRole }[],
@@ -744,7 +744,8 @@ function buildCards(
       people: people
         .filter((x) => x.goalId === goal.id)
         .map((x) => {
-          const mine = goalTasks.filter((t) => t.userId === x.userId);
+          // A joint task someone else finished for everyone isn't this person's work.
+          const mine = goalTasks.filter((t) => t.userId === x.userId && (!t.completedBy || t.completedBy === x.userId));
           return {
             userId: x.userId,
             name: x.name,
@@ -790,6 +791,7 @@ async function loadGoalBits(goalIds: string[]) {
         actualMinutes: s.tasks.actualMinutes,
         dueAt: s.tasks.dueAt,
         completedAt: s.tasks.completedAt,
+        completedBy: s.tasks.completedBy,
       })
       .from(s.tasks)
       .where(inArray(s.tasks.goalId, goalIds)),

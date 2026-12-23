@@ -40,6 +40,14 @@ export const PARTICIPANT_ROLE_LABEL: Record<ParticipantRole, string> = { owner: 
 export const PARTICIPANT_STATUSES = ["active", "left", "removed"] as const;
 
 /** What members of a shared goal see of each other: every task, or only each person's totals. */
+/** How a task shared by several people counts as done. */
+export const JOINT_MODES = ["all", "any"] as const;
+export type JointMode = (typeof JOINT_MODES)[number];
+export const JOINT_MODE_LABEL: Record<JointMode, string> = {
+  all: "Each of us does it",
+  any: "One of us does it",
+};
+
 export const GOAL_VISIBILITIES = ["everyone", "summary"] as const;
 export type GoalVisibility = (typeof GOAL_VISIBILITIES)[number];
 export const GOAL_VISIBILITY_LABEL: Record<GoalVisibility, string> = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, canRemove, daysLeft, initials, inviteState, levelForRange } from "@/lib/domain/shared-goals";
+import { can, canAssign, canManageTask, canRemove, completionPct, daysLeft, initials, inviteState, jointState, levelForRange, repeatRule, weekOf } from "@/lib/domain/shared-goals";
 import { EmailList, TogetherGoalSchema } from "@/lib/validation/shared-goal";
 
 describe("roles", () => {
@@ -68,4 +68,50 @@ it("makes initials", () => {
   expect(initials("Abigiya Ayele")).toBe("AA");
   expect(initials("kido")).toBe("KI");
   expect(initials("", "sam@example.com")).toBe("SA");
+});
+
+describe("shared tasks", () => {
+  it("lets owners and admins assign, and both partners in a couple goal", () => {
+    expect(canAssign("owner", "shared")).toBe(true);
+    expect(canAssign("admin", "shared")).toBe(true);
+    expect(canAssign("member", "shared")).toBe(false);
+    expect(canAssign("member", "couple")).toBe(true);
+    expect(canAssign(null, "couple")).toBe(false);
+  });
+
+  it("lets the doer, the assigner, or an owner or admin manage a task", () => {
+    const t = { userId: "doer", assignedBy: "boss" };
+    expect(canManageTask({ userId: "doer", role: "member", kind: "shared" }, t)).toBe(true);
+    expect(canManageTask({ userId: "boss", role: "member", kind: "shared" }, t)).toBe(true);
+    expect(canManageTask({ userId: "other", role: "member", kind: "shared" }, t)).toBe(false);
+    expect(canManageTask({ userId: "other", role: "admin", kind: "shared" }, t)).toBe(true);
+    expect(canManageTask({ userId: "other", role: null, kind: "shared" }, t)).toBe(false);
+  });
+
+  it("works out when a joint task is complete", () => {
+    const parts = [
+      { userId: "a", done: true },
+      { userId: "b", done: false },
+    ];
+    expect(jointState("all", parts)).toEqual({ done: 1, total: 2, complete: false });
+    expect(jointState("any", parts)).toEqual({ done: 1, total: 2, complete: true });
+    expect(jointState("any", [])).toMatchObject({ complete: false });
+  });
+
+  it("turns repeat choices into rules", () => {
+    expect(repeatRule("none", [], "2027-03-01")).toBeNull();
+    expect(repeatRule("daily", [], "2027-03-01")).toEqual({ freq: "daily", byWeekday: null });
+    expect(repeatRule("weekdays", [], "2027-03-01")).toEqual({ freq: "weekly", byWeekday: [1, 2, 3, 4, 5] });
+    expect(repeatRule("weekly", [5, 3, 3], "2027-03-01")).toEqual({ freq: "weekly", byWeekday: [3, 5] });
+    // No days picked: the weekday of the first day (2027-03-03 is a Wednesday).
+    expect(repeatRule("weekly", [], "2027-03-03")).toEqual({ freq: "weekly", byWeekday: [3] });
+  });
+
+  it("lists the week around a date for either week start", () => {
+    expect(weekOf("2027-03-03", 1)).toEqual(["2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05", "2027-03-06", "2027-03-07"]);
+    expect(weekOf("2027-03-03", 7)[0]).toBe("2027-02-28");
+    expect(weekOf("2027-02-28", 7)[0]).toBe("2027-02-28");
+    expect(completionPct(1, 3)).toBe(33);
+    expect(completionPct(0, 0)).toBeNull();
+  });
 });

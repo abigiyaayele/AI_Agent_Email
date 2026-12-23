@@ -7,9 +7,12 @@ import {
   GOAL_KINDS,
   GOAL_STATUSES,
   GOAL_VISIBILITIES,
+  JOINT_MODES,
   MAX_PARTICIPANTS,
+  PRIORITIES,
 } from "@/lib/constants";
-import { isoDate, optionalNumber, trimmed } from "./common";
+import { REPEAT_OPTIONS } from "@/lib/domain/shared-goals";
+import { hhmm, isoDate, optionalInt, optionalNumber, optionalUuid, trimmed, uuid } from "./common";
 
 /** Progress methods a goal made in the guided flow can use (child-goal roll-up is for the hierarchy only). */
 export const TOGETHER_METRICS = ["numeric", "milestones", "tasks"] as const;
@@ -87,4 +90,49 @@ export const InviteSchema = z.object({
 export const InviteLinkSchema = z.object({
   maxUses: z.coerce.number().int().min(1).max(100).default(10),
   days: z.coerce.number().int().min(1).max(30).default(7),
+});
+
+// ---------------------------------------------------------------- shared tasks
+
+const optionalDate = isoDate.optional().or(z.literal("")).transform((v) => v || null);
+const optionalTime = hhmm.optional().or(z.literal("")).transform((v) => v || null);
+const duration = optionalInt.refine((v) => v === null || (v >= 5 && v <= 24 * 60), "Use 5 minutes to 24 hours");
+
+const taskBase = {
+  title: trimmed(300).min(1, "Give the task a title"),
+  description: trimmed(5000).default(""),
+  priority: z.enum(PRIORITIES).default("medium"),
+  milestoneId: optionalUuid,
+  /** The day it's for, in the creator's time zone. Empty means "any time". */
+  date: optionalDate,
+  /** Optional start time on that day. */
+  time: optionalTime,
+  durationMinutes: duration,
+};
+
+const timeNeedsDate = (t: { date: string | null; time: string | null }) => !t.time || t.date;
+
+/** A task added to a shared goal from the goal's Tasks tab. */
+export const SharedTaskSchema = z
+  .object({
+    ...taskBase,
+    /** Who does it. More than one person makes it a joint task. */
+    assignees: z.array(uuid).min(1, "Choose who does it").max(MAX_PARTICIPANTS),
+    jointMode: z.enum(JOINT_MODES).default("all"),
+    repeat: z.enum(REPEAT_OPTIONS).default("none"),
+    repeatDays: z.array(z.coerce.number().int().min(1).max(7)).max(7).default([]),
+    repeatUntil: optionalDate,
+  })
+  .refine(timeNeedsDate, { path: ["date"], message: "Pick a day for a task with a time" })
+  .refine((t) => t.repeat === "none" || (t.date && t.time), { path: ["time"], message: "Repeating tasks need a day and a time" })
+  .refine((t) => !t.repeatUntil || !t.date || t.repeatUntil >= t.date, { path: ["repeatUntil"], message: "End the repeat on or after the first day" });
+export type SharedTaskInput = z.infer<typeof SharedTaskSchema>;
+
+/** Changing a shared task. Who does it is changed separately (reassign). */
+export const SharedTaskEditSchema = z.object(taskBase).refine(timeNeedsDate, { path: ["date"], message: "Pick a day for a task with a time" });
+export type SharedTaskEditInput = z.infer<typeof SharedTaskEditSchema>;
+
+export const BoardQuerySchema = z.object({
+  view: z.enum(["day", "week"]).catch("day"),
+  date: isoDate.optional().catch(undefined),
 });

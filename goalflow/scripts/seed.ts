@@ -1,7 +1,8 @@
 /**
  * Demo data: `npm run db:seed`. Creates (or recreates) demo@goalflow.local with a goal hierarchy,
  * two weeks of tasks and focus sessions, habits with six weeks of check-ins, notes and a journal entry, so every screen has something
- * to show. Refuses to run against NODE_ENV=production unless SEED_FORCE=1.
+ * to show. It also creates a demo partner and two friends with a couples goal and a friends' reading challenge, so the
+ * Together screens (shared tasks, daily and weekly views) have something to show. Refuses to run against NODE_ENV=production unless SEED_FORCE=1.
  */
 import { eq } from "drizzle-orm";
 import { addDays, localToInstant, periodContaining, todayIn } from "../src/lib/domain/periods";
@@ -12,8 +13,11 @@ import { getPreferences, registerUser } from "../src/server/services/account";
 import { createGoal, recordProgress } from "../src/server/services/goals";
 import { createHabit, logHabit, setCheckin } from "../src/server/services/habits";
 import { createNote, journalFor, saveNote } from "../src/server/services/notes";
-import { createTask, setTaskStatus } from "../src/server/services/tasks";
+import { createTask, materializeRecurring, setTaskStatus } from "../src/server/services/tasks";
 import { saveManualSession } from "../src/server/services/timer";
+import { SharedTaskSchema, TogetherGoalSchema } from "../src/lib/validation/shared-goal";
+import { acceptInvite, createTogetherGoal, recordSharedProgress } from "../src/server/services/shared-goals";
+import { createSharedTask, setSharedTaskDone } from "../src/server/services/shared-tasks";
 
 const EMAIL = process.env.SEED_EMAIL ?? "demo@goalflow.local";
 const PASSWORD = process.env.SEED_PASSWORD ?? "goalflow-demo-password";
@@ -95,8 +99,109 @@ async function main() {
   const j = await journalFor(user.id, addDays(today, -1));
   await saveNote(user.id, j.id, { title: j.title, body: "Good reading streak. Skipped the run because of rain; moved it to tomorrow.", tags: ["reflection"], goalId: null, taskId: null });
 
+  await seedTogether(user.id, prefs, today);
+
   console.log(`Seeded ${EMAIL} / ${PASSWORD} (timezone ${TZ}).`);
   await closeDb();
+}
+
+/** Demo people for the Together screens. They share the demo password. */
+const DEMO_FRIENDS = [
+  { name: "Sam Rivera", email: "sam@goalflow.local" },
+  { name: "Maya Chen", email: "maya@goalflow.local" },
+  { name: "Leo Okafor", email: "leo@goalflow.local" },
+];
+
+async function seedTogether(userId: string, prefs: s.Preferences, today: string) {
+  type Person = Awaited<ReturnType<typeof registerUser>> & { prefs: s.Preferences };
+  const people: Person[] = [];
+  for (const f of DEMO_FRIENDS) {
+    await db().delete(s.users).where(eq(s.users.email, f.email));
+    const u = await registerUser({ name: f.name, email: f.email, password: PASSWORD, timezone: TZ });
+    await db().update(s.userPreferences).set({ onboarded: true }).where(eq(s.userPreferences.userId, u.id));
+    people.push({ ...u, prefs: (await getPreferences(u.id))! });
+  }
+  const [sam, maya, leo] = people as [Person, Person, Person];
+  const join = async (goal: { sent: { inviteId: string }[] }, who: Person[]) => {
+    for (const [i, p] of who.entries()) await acceptInvite(p.id, { inviteId: goal.sent[i]!.inviteId });
+  };
+
+  // A couple: savings plus a daily routine they share.
+  const home = await createTogetherGoal(
+    userId,
+    TogetherGoalSchema.parse({
+      title: "Save for our first home",
+      kind: "couple",
+      category: "finances",
+      icon: "home",
+      color: "teal",
+      purpose: "A place of our own by next spring.",
+      startDate: addDays(today, -60),
+      targetDate: addDays(today, 240),
+      metricType: "numeric",
+      unit: "$",
+      startValue: 0,
+      targetValue: 20000,
+      milestones: [{ title: "Emergency fund in place", dueDate: addDays(today, 30) }, { title: "Halfway there", dueDate: addDays(today, 120) }],
+      invites: [sam.email],
+    }),
+  );
+  await join(home, [sam]);
+  await recordSharedProgress(userId, home.goal.id, 4200, "Moved this month's savings");
+  await recordSharedProgress(sam.id, home.goal.id, 5100, "Sold the old bike");
+  const H = home.goal.id;
+  const both = [userId, sam.id];
+  const add = (actor: string, actorPrefs: s.Preferences, goalId: string, t: Record<string, unknown>) => createSharedTask(actor, actorPrefs, goalId, SharedTaskSchema.parse(t));
+  await add(userId, prefs, H, { title: "Evening walk, no phones", assignees: both, jointMode: "all", date: addDays(today, -2), time: "19:30", durationMinutes: 30, repeat: "daily" });
+  await add(userId, prefs, H, { title: "Book a viewing for the flat on Elm St", assignees: both, jointMode: "any", date: today, priority: "high" });
+  await add(userId, prefs, H, { title: "Compare mortgage rates", assignees: [sam.id], date: addDays(today, 1) });
+  await add(sam.id, sam.prefs, H, { title: "Move $300 to savings", assignees: [userId], date: today, time: "09:00", durationMinutes: 10 });
+  await add(userId, prefs, H, { title: "Weekly money check-in", assignees: both, date: addDays(today, 3), time: "20:00", durationMinutes: 45, repeat: "weekly" });
+  await add(sam.id, sam.prefs, H, { title: "Cancel unused subscriptions", assignees: [sam.id], date: "" });
+
+  // Tick off the walk on the past days (both of you two days ago, only Sam yesterday).
+  const materialize = async () => {
+    for (const id of [userId, sam.id, maya.id, leo.id]) await materializeRecurring(id, localToInstant(addDays(today, -3), "00:00", TZ), localToInstant(addDays(today, 7), "00:00", TZ));
+  };
+  await materialize();
+  const past = await db().select().from(s.tasks).where(eq(s.tasks.goalId, H));
+  for (const t of past) {
+    const day = t.scheduledStart ? t.scheduledStart.toISOString().slice(0, 10) : null;
+    if (t.title.startsWith("Evening walk") && day && day < today && (day === addDays(today, -2) || t.userId === sam.id)) {
+      await setSharedTaskDone(t.userId, t.userId === sam.id ? sam.prefs : prefs, t.id, true);
+    }
+  }
+
+  // Friends: a reading challenge.
+  const books = await createTogetherGoal(
+    userId,
+    TogetherGoalSchema.parse({
+      title: "Spring reading challenge",
+      kind: "shared",
+      category: "education",
+      icon: "book",
+      color: "violet",
+      purpose: "Read more, talk about it on Sundays.",
+      startDate: addDays(today, -14),
+      targetDate: addDays(today, 76),
+      metricType: "tasks",
+      invites: [maya.email, leo.email],
+    }),
+  );
+  await join(books, [maya, leo]);
+  const B = books.goal.id;
+  await add(userId, prefs, B, { title: "Read 20 pages", assignees: [userId, maya.id, leo.id], jointMode: "all", date: addDays(today, -1), time: "21:00", durationMinutes: 30, repeat: "daily" });
+  await add(userId, prefs, B, { title: "Pick next month's book", assignees: [maya.id], date: addDays(today, 2) });
+  await add(maya.id, maya.prefs, B, { title: "Write a short review of chapter 1-5", assignees: [maya.id], date: today });
+  await add(userId, prefs, B, { title: "Host Sunday book chat", assignees: [leo.id], date: addDays(today, 4), time: "17:00", durationMinutes: 60 });
+  await materialize();
+  const reads = await db().select().from(s.tasks).where(eq(s.tasks.goalId, B));
+  for (const t of reads) {
+    if (t.title === "Read 20 pages" && t.scheduledStart && t.scheduledStart.toISOString().slice(0, 10) < today && t.userId !== leo.id) {
+      const who = people.find((p) => p.id === t.userId);
+      await setSharedTaskDone(t.userId, who ? who.prefs : prefs, t.id, true);
+    }
+  }
 }
 
 main().catch(async (err) => {
