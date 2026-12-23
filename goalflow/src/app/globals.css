@@ -24,6 +24,13 @@
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
+  /* Goal card colours (Together). Used for icons, rings and soft tints, never for body text. */
+  --goal-teal: #2f6f5e;
+  --goal-blue: #2f5f9e;
+  --goal-violet: #6a4fb3;
+  --goal-rose: #b0406a;
+  --goal-amber: #9a6400;
+  --goal-green: #2d7a3e;
   color-scheme: light;
 }
 
@@ -48,7 +55,32 @@
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
+  --goal-teal: #6fbfa5;
+  --goal-blue: #8fb4ea;
+  --goal-violet: #b9a5f0;
+  --goal-rose: #f09ab9;
+  --goal-amber: #e6c063;
+  --goal-green: #7fcf8f;
   color-scheme: dark;
+}
+
+.goal-teal { --gc: var(--goal-teal); }
+.goal-blue { --gc: var(--goal-blue); }
+.goal-violet { --gc: var(--goal-violet); }
+.goal-rose { --gc: var(--goal-rose); }
+.goal-amber { --gc: var(--goal-amber); }
+.goal-green { --gc: var(--goal-green); }
+.goal-tint { background: color-mix(in srgb, var(--gc) 14%, transparent); }
+.goal-ink { color: var(--gc); }
+.goal-fill { background: var(--gc); }
+.goal-stroke { stroke: var(--gc); }
+
+@keyframes goal-pop {
+  0% { transform: scale(0.96); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .goal-pop { animation: goal-pop 220ms ease-out both; }
 }
 
 @theme inline {

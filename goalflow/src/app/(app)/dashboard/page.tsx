@@ -16,6 +16,7 @@ import * as s from "@/server/db/schema";
 import { listSchedules } from "@/server/services/account";
 import { listHabits } from "@/server/services/habits";
 import { loadGoalForest } from "@/server/services/goals";
+import { TogetherSummary } from "@/components/together/summary";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
 import { materializeRecurring, sortByPriority, tasksInRange, toLoadTask } from "@/server/services/tasks";
 import { buildTimesheet } from "@/server/services/timesheet";
@@ -124,6 +125,8 @@ export default async function DashboardPage() {
       <Card>
         <QuickAdd date={today} goals={goals} />
       </Card>
+
+      <TogetherSummary userId={user.id} today={today} />
 
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="@container space-y-5 lg:col-span-3">

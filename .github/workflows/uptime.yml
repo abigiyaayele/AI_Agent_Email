@@ -1,0 +1,45 @@
+name: Uptime check
+
+# Calls /api/health every 10 minutes (GitHub may run it a few minutes late). A failed run means
+# the site is down, the database is unreachable or behind on migrations, or reminders have
+# stopped going out. GitHub emails you about failed runs; ALERT_WEBHOOK_URL adds a chat alert.
+# Turned off until the repository variable HEALTHCHECK_URL is set. Setup: goalflow/docs/DEPLOYMENT.md
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: vars.HEALTHCHECK_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check /api/health
+        env:
+          URL: ${{ vars.HEALTHCHECK_URL }}
+        run: |
+          # Retries ride out a cold start or a one-off blip before anyone is paged.
+          if body=$(curl -sS --fail-with-body --retry 3 --retry-delay 20 --retry-all-errors --max-time 20 "$URL"); then
+            echo "Healthy: $body"
+          else
+            body=$(printf '%s' "${body:-no response}" | tr -d '\r\n' | head -c 300)
+            echo "::error::Health check failed: $body"
+            echo "body=$body" >> "$GITHUB_ENV"
+            exit 1
+          fi
+
+      - name: Alert on failure
+        if: failure()
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          [[ -n "$ALERT_WEBHOOK_URL" ]] || exit 0
+          msg="GoalFlow health check failed: ${body:-no response} ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          curl -fsS -m 10 -H 'content-type: application/json' -d "$(jq -n --arg m "$msg" '{text:$m,content:$m}')" "$ALERT_WEBHOOK_URL" >/dev/null

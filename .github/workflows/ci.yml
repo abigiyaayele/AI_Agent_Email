@@ -46,3 +46,65 @@ jobs:
         run: npm run test:unit
       - name: Integration tests
         run: npm run test:integration
+
+  # Runs the same backup and restore scripts as the nightly backup workflow, end to end with a
+  # throwaway age key, so a broken backup is caught in review rather than on the day it's needed.
+  backup-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: goalflow
+          POSTGRES_PASSWORD: goalflow
+          POSTGRES_DB: goalflow_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U goalflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_MAJOR: "17"
+      SOURCE_URL: postgres://goalflow:goalflow@localhost:5432/goalflow_source
+      RESTORE_URL: postgres://goalflow:goalflow@localhost:5432/goalflow_restored
+    defaults:
+      run:
+        working-directory: goalflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: goalflow/package-lock.json
+      - run: npm ci
+      - name: Install pg_dump ${{ env.PG_MAJOR }} and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common age >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq "postgresql-client-$PG_MAJOR" >/dev/null
+          echo "/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_PATH"
+      - name: Migrate and seed a source database
+        run: |
+          DATABASE_URL="$SOURCE_URL" npm run db:migrate
+          DATABASE_URL="$SOURCE_URL" npm run db:seed
+      - name: Back up, then restore into an empty database
+        run: |
+          age-keygen -o "$RUNNER_TEMP/key.txt" 2>/dev/null
+          file=$(DATABASE_URL="$SOURCE_URL" BACKUP_AGE_RECIPIENTS="$(age-keygen -y "$RUNNER_TEMP/key.txt")" scripts/backup.sh "$RUNNER_TEMP/backups")
+          psql "$SOURCE_URL" -Xqc "create database goalflow_restored"
+          scripts/restore.sh "$file" "$RESTORE_URL" "$RUNNER_TEMP/key.txt"
+          DATABASE_URL="$RESTORE_URL" npm run db:migrate
+          for t in users tasks goals habits notes; do
+            a=$(psql "$SOURCE_URL" -XAtc "select count(*) from $t"); b=$(psql "$RESTORE_URL" -XAtc "select count(*) from $t")
+            [[ "$a" == "$b" ]] || { echo "::error::$t: $a rows in source, $b after restore"; exit 1; }
+          done
+          echo "Restore matches the source."
+      - name: Refuses to restore over a database that has data
+        run: |
+          file=$(ls "$RUNNER_TEMP"/backups/*.age)
+          if scripts/restore.sh "$file" "$SOURCE_URL" "$RUNNER_TEMP/key.txt"; then exit 1; fi

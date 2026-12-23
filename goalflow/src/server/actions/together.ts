@@ -1,0 +1,262 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
+import { MilestoneSchema, ProgressUpdateSchema } from "@/lib/validation/goal";
+import { InviteLinkSchema, InviteSchema, SharedGoalSettingsSchema, TogetherGoalSchema } from "@/lib/validation/shared-goal";
+import { requireAuth } from "@/server/auth/session";
+import {
+  acceptInvite,
+  addSharedMilestone,
+  changeRole,
+  createInviteLink,
+  createTogetherGoal,
+  declineInvite,
+  deleteSharedGoal,
+  deleteSharedMilestone,
+  inviteParticipants,
+  leaveGoal,
+  recordSharedProgress,
+  removeParticipant,
+  revokeInvite,
+  searchConnections,
+  shareGoal,
+  SharedGoalError,
+  toggleSharedMilestone,
+  transferOwnership,
+  updateSharedGoal,
+  type SentInvite,
+} from "@/server/services/shared-goals";
+
+const id = z.string().uuid();
+
+function fail<T = unknown>(err: unknown): ActionResult<T> {
+  if (err instanceof SharedGoalError) return { ok: false, error: err.message, fieldErrors: err.field ? { [err.field]: err.message } : undefined };
+  throw err;
+}
+
+function refresh(goalId?: string) {
+  revalidatePath("/together", "layout");
+  if (goalId) revalidatePath(`/together/${goalId}`);
+}
+
+export type CreateTogetherResult = ActionResult<{ goalId: string; kind: string; invites: SentInvite[]; skipped: { email: string; reason: string }[] }>;
+
+/** Final step of the guided flow. The client sends the whole draft as one object. */
+export async function createTogetherGoalAction(input: unknown): Promise<CreateTogetherResult> {
+  const { user } = await requireAuth();
+  const parsed = TogetherGoalSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Some details need another look.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    const res = await createTogetherGoal(user.id, parsed.data);
+    refresh();
+    revalidatePath("/goals", "layout");
+    return { ok: true, data: { goalId: res.goal.id, kind: res.goal.kind, invites: res.sent, skipped: res.skipped } };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function updateSharedGoalAction(goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = SharedGoalSettingsSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await updateSharedGoal(user.id, id.parse(goalId), parsed.data);
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Goal settings saved." };
+}
+
+export async function deleteSharedGoalAction(goalId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await deleteSharedGoal(user.id, id.parse(goalId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh();
+  redirect("/together");
+}
+
+export async function recordSharedProgressAction(goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = ProgressUpdateSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Enter a valid number.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await recordSharedProgress(user.id, id.parse(goalId), parsed.data.value, parsed.data.note);
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Progress recorded." };
+}
+
+export async function addSharedMilestoneAction(goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = MilestoneSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await addSharedMilestone(user.id, id.parse(goalId), parsed.data);
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Milestone added." };
+}
+
+export async function toggleSharedMilestoneAction(goalId: string, milestoneId: string, done: boolean): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await toggleSharedMilestone(user.id, id.parse(milestoneId), done);
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true };
+}
+
+export async function deleteSharedMilestoneAction(goalId: string, milestoneId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await deleteSharedMilestone(user.id, id.parse(milestoneId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true };
+}
+
+export type InviteResult = ActionResult<{ sent: SentInvite[]; skipped: { email: string; reason: string }[] }>;
+
+export async function inviteAction(goalId: string, _prev: unknown, fd: FormData): Promise<InviteResult> {
+  const { user } = await requireAuth();
+  const raw = formToObject(fd);
+  const parsed = InviteSchema.safeParse({ emails: raw.emails, role: raw.role || undefined });
+  if (!parsed.success) return { ok: false, error: "Check the email addresses.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    const res = await inviteParticipants(user.id, id.parse(goalId), parsed.data.emails, parsed.data.role);
+    refresh(goalId);
+    const message = res.sent.length
+      ? `Invitation${res.sent.length > 1 ? "s" : ""} ready for ${res.sent.map((x) => x.email).join(", ")}.`
+      : "No new invitations were needed.";
+    return { ok: true, message, data: res };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function createInviteLinkAction(goalId: string, opts: unknown): Promise<ActionResult<{ url: string; expiresAt: string; maxUses: number }>> {
+  const { user } = await requireAuth();
+  const parsed = InviteLinkSchema.safeParse(opts ?? {});
+  if (!parsed.success) return { ok: false, error: "Choose how long the link works and how many people can use it." };
+  try {
+    const link = await createInviteLink(user.id, id.parse(goalId), parsed.data);
+    refresh(goalId);
+    return { ok: true, data: { url: link.url, expiresAt: link.expiresAt.toISOString(), maxUses: link.maxUses } };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function revokeInviteAction(goalId: string, inviteId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await revokeInvite(user.id, id.parse(inviteId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Invitation withdrawn." };
+}
+
+export async function acceptInviteAction(ref: { token: string } | { inviteId: string }): Promise<ActionResult<{ goalId: string }>> {
+  const { user } = await requireAuth();
+  const parsed = z.union([z.object({ token: z.string().min(20).max(200) }), z.object({ inviteId: id })]).safeParse(ref);
+  if (!parsed.success) return { ok: false, error: "Invitation not found." };
+  try {
+    const res = await acceptInvite(user.id, parsed.data);
+    refresh(res.goalId);
+    revalidatePath("/notifications");
+    return { ok: true, data: { goalId: res.goalId } };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function declineInviteAction(inviteId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await declineInvite(user.id, id.parse(inviteId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh();
+  return { ok: true, message: "Invitation declined." };
+}
+
+export async function changeRoleAction(goalId: string, userId: string, role: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await changeRole(user.id, id.parse(goalId), id.parse(userId), z.enum(["admin", "member"]).parse(role));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Role updated." };
+}
+
+export async function removeParticipantAction(goalId: string, userId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await removeParticipant(user.id, id.parse(goalId), id.parse(userId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Removed from the goal." };
+}
+
+export async function leaveGoalAction(goalId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await leaveGoal(user.id, id.parse(goalId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh();
+  redirect("/together");
+}
+
+export async function transferOwnershipAction(goalId: string, userId: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await transferOwnership(user.id, id.parse(goalId), id.parse(userId));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  return { ok: true, message: "Ownership transferred. You're now an admin." };
+}
+
+/** "Invite someone" on a personal goal: make it shared, then open its People tab. */
+export async function shareGoalAction(goalId: string, kind: string): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  try {
+    await shareGoal(user.id, id.parse(goalId), z.enum(["shared", "couple"]).parse(kind));
+  } catch (err) {
+    return fail(err);
+  }
+  refresh(goalId);
+  revalidatePath("/goals", "layout");
+  redirect(`/together/${goalId}?tab=people&invite=1`);
+}
+
+export async function searchConnectionsAction(q: string) {
+  const { user } = await requireAuth();
+  return searchConnections(user.id, z.string().max(100).parse(q));
+}

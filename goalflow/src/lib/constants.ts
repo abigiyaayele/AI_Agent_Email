@@ -19,9 +19,47 @@ export const GOAL_CATEGORIES = [
   "health",
   "finances",
   "relationships",
+  "faith",
   "other",
 ] as const;
 export type GoalCategory = (typeof GOAL_CATEGORIES)[number];
+
+/** Who a goal belongs to: one person, a group of friends or family, or a couple. */
+export const GOAL_KINDS = ["personal", "shared", "couple"] as const;
+export type GoalKind = (typeof GOAL_KINDS)[number];
+export const GOAL_KIND_LABEL: Record<GoalKind, string> = {
+  personal: "Just me",
+  shared: "With friends or family",
+  couple: "With my partner",
+};
+
+/** Roles in a shared goal. The owner has full control; admins manage people and settings; members contribute. */
+export const PARTICIPANT_ROLES = ["owner", "admin", "member"] as const;
+export type ParticipantRole = (typeof PARTICIPANT_ROLES)[number];
+export const PARTICIPANT_ROLE_LABEL: Record<ParticipantRole, string> = { owner: "Owner", admin: "Admin", member: "Member" };
+export const PARTICIPANT_STATUSES = ["active", "left", "removed"] as const;
+
+/** What members of a shared goal see of each other: every task, or only each person's totals. */
+export const GOAL_VISIBILITIES = ["everyone", "summary"] as const;
+export type GoalVisibility = (typeof GOAL_VISIBILITIES)[number];
+export const GOAL_VISIBILITY_LABEL: Record<GoalVisibility, string> = {
+  everyone: "Everyone sees all tasks in this goal",
+  summary: "Members see each other's progress totals, not task names",
+};
+
+export const INVITE_KINDS = ["direct", "link"] as const;
+export const INVITE_STATUSES = ["pending", "accepted", "declined", "revoked"] as const;
+export type InviteStatus = (typeof INVITE_STATUSES)[number];
+
+/** Icons and colours a goal card can use (keys, rendered by the UI). */
+export const GOAL_ICONS = ["target", "heart", "piggy-bank", "book", "dumbbell", "briefcase", "graduation-cap", "plane", "home", "sparkles", "code", "sun"] as const;
+export type GoalIcon = (typeof GOAL_ICONS)[number];
+export const GOAL_COLORS = ["teal", "blue", "violet", "rose", "amber", "green"] as const;
+export type GoalColor = (typeof GOAL_COLORS)[number];
+
+/** Limits that keep shared goals small and personal. */
+export const MAX_PARTICIPANTS = 50;
+export const COUPLE_PARTICIPANTS = 2;
 
 export const GOAL_STATUSES = ["not_started", "active", "on_hold", "completed", "abandoned"] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
