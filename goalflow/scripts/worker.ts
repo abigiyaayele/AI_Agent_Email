@@ -4,6 +4,7 @@
  * each occurrence has a unique fire key, so nothing is sent twice.
  */
 import { closeDb } from "@/server/db/client";
+import { reportError } from "@/server/monitoring/report";
 import { processDueReminders } from "@/server/services/reminders";
 
 const INTERVAL_MS = Number(process.env.WORKER_INTERVAL_MS ?? 30_000);
@@ -14,7 +15,7 @@ async function tick() {
     const fired = await processDueReminders({ limit: 500 });
     if (fired.length) console.log(`[worker] ${new Date().toISOString()} fired ${fired.length} reminder(s)`);
   } catch (err) {
-    console.error("[worker] tick failed", err);
+    await reportError(err, { source: "worker" });
   }
 }
 

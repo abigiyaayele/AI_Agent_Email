@@ -10,6 +10,7 @@ import type { z } from "zod";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { audit } from "./audit";
+import { canUseGoal } from "./shared-goals";
 import { syncTaskReminders } from "./reminders";
 
 export class TaskError extends Error {
@@ -62,16 +63,14 @@ export async function findScheduleConflicts(
 }
 
 async function assertLinks(ex: Executor, userId: string, input: { goalId: string | null; milestoneId: string | null; parentTaskId: string | null }) {
-  if (input.goalId) {
-    const [g] = await ex.select({ id: s.goals.id }).from(s.goals).where(and(eq(s.goals.id, input.goalId), eq(s.goals.userId, userId)));
-    if (!g) throw new TaskError("Linked goal not found.", "goalId");
-  }
+  // Your own goals, or shared goals you actively take part in.
+  if (input.goalId && !(await canUseGoal(ex, userId, input.goalId))) throw new TaskError("Linked goal not found.", "goalId");
   if (input.milestoneId) {
     const [m] = await ex
       .select({ goalId: s.goalMilestones.goalId })
       .from(s.goalMilestones)
-      .where(and(eq(s.goalMilestones.id, input.milestoneId), eq(s.goalMilestones.userId, userId)));
-    if (!m) throw new TaskError("Linked milestone not found.", "milestoneId");
+      .where(eq(s.goalMilestones.id, input.milestoneId));
+    if (!m || !(await canUseGoal(ex, userId, m.goalId))) throw new TaskError("Linked milestone not found.", "milestoneId");
     if (input.goalId && m.goalId !== input.goalId) throw new TaskError("That milestone belongs to a different goal.", "milestoneId");
   }
   if (input.parentTaskId) {

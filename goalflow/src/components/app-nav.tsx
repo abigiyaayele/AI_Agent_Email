@@ -13,18 +13,22 @@ import {
   CircleCheckBig,
   Clock,
   Flame,
+  HeartHandshake,
   LayoutDashboard,
   Lightbulb,
   ListTodo,
+  Mail,
   Menu,
   MessageCircle,
   Network,
+  Plus,
   Route,
   Settings,
   Sparkles,
   Sun,
   Target,
   TrendingUp,
+  Users,
   X,
 } from "lucide-react";
 import { cn } from "@/components/ui";
@@ -59,12 +63,24 @@ export const TRACKING_GROUP: NavGroup = {
   ],
 };
 
+export const TOGETHER_GROUP: NavGroup = {
+  group: "together",
+  label: "Together",
+  icon: Users,
+  items: [
+    { href: "/together", label: "Shared Goals", icon: HeartHandshake },
+    { href: "/together/new", label: "New Goal", icon: Plus },
+    { href: "/together/invitations", label: "Invitations", icon: Mail },
+  ],
+};
+
 export const NAV_TREE: NavEntry[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/today", label: "My Day", icon: Sun },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/tasks", label: "All Tasks", icon: ListTodo },
   PLANNING_GROUP,
+  TOGETHER_GROUP,
   { href: "/notes", label: "Notes & Journal", icon: BookOpen },
   TRACKING_GROUP,
   { href: "/time", label: "Timesheet", icon: Clock },
@@ -80,8 +96,14 @@ export const NAV: NavItem[] = NAV_TREE.flatMap((e) => ("group" in e ? e.items : 
 
 const MOBILE = ["/dashboard", "/today", "/calendar", "/tasks", "/goals"];
 
-function isActive(path: string, href: string) {
+function matches(path: string, href: string) {
   return path === href || path.startsWith(`${href}/`);
+}
+
+/** The most specific menu entry wins, so /together/new highlights "New Goal" and not "Shared Goals" too. */
+function isActive(path: string, href: string) {
+  if (!matches(path, href)) return false;
+  return !NAV.some((i) => i.href.length > href.length && matches(path, i.href));
 }
 
 const GROUP_KEY = "goalflow:nav-open";

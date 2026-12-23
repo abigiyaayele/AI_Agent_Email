@@ -29,7 +29,9 @@ export async function registerAction(_prev: unknown, fd: FormData): Promise<Acti
     if (err instanceof AccountError) return { ok: false, error: err.message };
     throw err;
   }
-  redirect("/settings?welcome=1");
+  // People who arrive from an invitation link go straight back to it.
+  const next = String(fd.get("next") ?? "");
+  redirect(next ? safeNext(next) : "/settings?welcome=1");
 }
 
 export async function loginAction(_prev: unknown, fd: FormData): Promise<ActionResult> {

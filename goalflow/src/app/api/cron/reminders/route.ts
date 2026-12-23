@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { reportError } from "@/server/monitoring/report";
 import { purgeOAuth } from "@/server/oauth/service";
 import { purgeMcpTokens } from "@/server/services/mcp-tokens";
 import { processDueReminders } from "@/server/services/reminders";
@@ -19,10 +20,15 @@ function authorized(req: NextRequest) {
 async function handle(req: NextRequest) {
   if (!env().CRON_SECRET) return NextResponse.json({ error: "CRON_SECRET is not configured" }, { status: 503 });
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const created = await processDueReminders({ limit: 500 });
-  await purgeMcpTokens();
-  await purgeOAuth();
-  return NextResponse.json({ ok: true, fired: created.length });
+  try {
+    const created = await processDueReminders({ limit: 500 });
+    await purgeMcpTokens();
+    await purgeOAuth();
+    return NextResponse.json({ ok: true, fired: created.length });
+  } catch (err) {
+    await reportError(err, { source: "cron:reminders", route: "/api/cron/reminders" });
+    return NextResponse.json({ ok: false, error: "Reminder dispatch failed" }, { status: 500 });
+  }
 }
 
 export const GET = handle;
