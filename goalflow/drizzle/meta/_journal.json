@@ -50,6 +50,13 @@
       "when": 1797866798831,
       "tag": "0006_oauth_connected_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797938096894,
+      "tag": "0009_shared_goals",
+      "breakpoints": true
     }
   ]
 }

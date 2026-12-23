@@ -31,7 +31,8 @@ export type GoalWithProgress = s.Goal & {
 /** Load the user's whole goal forest with computed progress (cheap: a person has hundreds of goals at most). */
 export async function loadGoalForest(userId: string, today: string, ex: Executor = db()) {
   const [goals, milestones, tasks, minutes] = await Promise.all([
-    ex.select().from(s.goals).where(eq(s.goals.userId, userId)).orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder), asc(s.goals.createdAt)),
+    // Shared and couple goals live under Together, with their own loader (services/shared-goals.ts).
+    ex.select().from(s.goals).where(and(eq(s.goals.userId, userId), eq(s.goals.kind, "personal"))).orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder), asc(s.goals.createdAt)),
     ex.select().from(s.goalMilestones).where(eq(s.goalMilestones.userId, userId)).orderBy(asc(s.goalMilestones.sortOrder), asc(s.goalMilestones.dueDate)),
     ex
       .select({
@@ -113,7 +114,7 @@ export async function createGoal(userId: string, input: GoalInput) {
 
 export async function updateGoal(userId: string, id: string, input: GoalInput) {
   return db().transaction(async (tx) => {
-    const [existing] = await tx.select().from(s.goals).where(and(eq(s.goals.id, id), eq(s.goals.userId, userId)));
+    const [existing] = await tx.select().from(s.goals).where(and(eq(s.goals.id, id), eq(s.goals.userId, userId), eq(s.goals.kind, "personal")));
     if (!existing) throw new GoalError("Goal not found.");
     await assertParent(tx, userId, input, id);
     // Children must still fit inside a narrowed window and keep a shorter horizon.
@@ -146,7 +147,7 @@ export async function setGoalStatus(userId: string, id: string, status: GoalStat
     const [g] = await tx
       .update(s.goals)
       .set({ status, completedAt: status === "completed" ? new Date() : null })
-      .where(and(eq(s.goals.id, id), eq(s.goals.userId, userId)))
+      .where(and(eq(s.goals.id, id), eq(s.goals.userId, userId), eq(s.goals.kind, "personal")))
       .returning();
     if (!g) throw new GoalError("Goal not found.");
     await audit(tx, userId, "goal", id, "goal.status", { status });
@@ -159,7 +160,7 @@ export async function setGoalStatus(userId: string, id: string, status: GoalStat
  */
 export async function deleteGoal(userId: string, id: string, mode: "reparent" | "cascade") {
   await db().transaction(async (tx) => {
-    const [g] = await tx.select().from(s.goals).where(and(eq(s.goals.id, id), eq(s.goals.userId, userId)));
+    const [g] = await tx.select().from(s.goals).where(and(eq(s.goals.id, id), eq(s.goals.userId, userId), eq(s.goals.kind, "personal")));
     if (!g) throw new GoalError("Goal not found.");
     if (mode === "reparent") {
       await tx.update(s.goals).set({ parentId: g.parentId }).where(and(eq(s.goals.parentId, id), eq(s.goals.userId, userId)));
@@ -182,7 +183,7 @@ export async function recordProgress(userId: string, id: string, value: number, 
     const [g] = await tx
       .update(s.goals)
       .set({ currentValue: value })
-      .where(and(eq(s.goals.id, id), eq(s.goals.userId, userId)))
+      .where(and(eq(s.goals.id, id), eq(s.goals.userId, userId), eq(s.goals.kind, "personal")))
       .returning();
     if (!g) throw new GoalError("Goal not found.");
     await snapshotGoal(tx, userId, id, "manual", note || null);
@@ -216,7 +217,7 @@ export async function snapshotGoal(ex: Executor, userId: string, goalId: string,
 // ---- milestones
 
 export async function addMilestone(userId: string, goalId: string, input: z.infer<typeof MilestoneSchema>) {
-  const [g] = await db().select({ id: s.goals.id }).from(s.goals).where(and(eq(s.goals.id, goalId), eq(s.goals.userId, userId)));
+  const [g] = await db().select({ id: s.goals.id }).from(s.goals).where(and(eq(s.goals.id, goalId), eq(s.goals.userId, userId), eq(s.goals.kind, "personal")));
   if (!g) throw new GoalError("Goal not found.");
   const [m] = await db().insert(s.goalMilestones).values({ ...input, goalId, userId }).returning();
   return m!;

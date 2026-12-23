@@ -6,11 +6,16 @@ import { registerAction } from "@/server/actions/auth";
 
 export const metadata = { title: "Create account" };
 
-export default function RegisterPage() {
+export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next } = await searchParams;
   return (
     <Card>
       <h1 className="mb-4 text-lg font-semibold">Create your account</h1>
+      {next?.startsWith("/invite/") ? (
+        <p className="mb-4 rounded-lg bg-accent-soft p-3 text-sm">Create an account with the email your invitation was sent to, and you'll go straight to the goal.</p>
+      ) : null}
       <ActionForm action={registerAction} className="space-y-3">
+        <input type="hidden" name="next" value={next ?? ""} />
         <Field label="Name" htmlFor="name">
           <Input id="name" name="name" autoComplete="name" required />
           <FieldError name="name" />
@@ -30,7 +35,7 @@ export default function RegisterPage() {
       </ActionForm>
       <p className="mt-4 text-center text-sm text-muted">
         Already have an account?{" "}
-        <Link className="text-accent underline" href="/login">
+        <Link className="text-accent underline" href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}>
           Sign in
         </Link>
       </p>

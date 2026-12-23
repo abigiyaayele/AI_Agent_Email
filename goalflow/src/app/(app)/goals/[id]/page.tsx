@@ -1,5 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { db } from "@/server/db/client";
+import { canUseGoal } from "@/server/services/shared-goals";
+import { ShareGoalButton } from "@/components/together/goal-client";
 import { ChevronRight, Plus } from "lucide-react";
 import { GoalForm } from "@/components/goals/goal-form";
 import { GoalSummaryRow, LevelBadge, PaceBadge } from "@/components/goals/goal-bits";
@@ -24,7 +27,11 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
   const { user, prefs } = await requireAuth();
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [d, notes] = await Promise.all([getGoalDetail(user.id, id, prefs), listNotes(user.id, { goalId: id, limit: 10 })]);
-  if (!d) notFound();
+  if (!d) {
+    // Shared and couple goals have their own page under Together.
+    if (await canUseGoal(db(), user.id, id)) redirect(`/together/${id}`);
+    notFound();
+  }
   const { goal: g } = d;
   const tz = prefs.timezone;
   const overCapacity = d.effort.requiredPerDay !== null && d.effort.requiredPerDay > d.effort.capacityPerDay;
@@ -72,6 +79,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
             <LinkButton size="sm" href={`/tasks?new=1&goal=${g.id}`}>
               <Plus size={14} /> Task
             </LinkButton>
+            {!g.parentId && d.children.length === 0 && g.metricType !== "children" ? <ShareGoalButton goalId={g.id} /> : null}
             <DeleteGoalButton id={g.id} title={g.title} childCount={d.children.length} />
           </>
         }

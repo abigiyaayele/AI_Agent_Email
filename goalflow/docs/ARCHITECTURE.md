@@ -116,10 +116,32 @@ works as the database: paste its connection string) with **built-in session auth
   token is stored; a new request replaces older links; a successful reset signs out every
   session. Unknown emails get the same answer as known ones. Needs `EMAIL_PROVIDER`.
 
+- **Shared and couple goals** (`src/server/services/shared-goals.ts`, `/together`, migration
+  `0009_shared_goals.sql`): a shared goal is an ordinary `goals` row with `kind` = `shared` or
+  `couple`; its `user_id` is always the owner. `goal_participants` holds everyone in it with a role
+  (owner, admin, member) and a status (active, left, removed; rows are kept so work stays
+  attributed). Every read and write goes through `requireGoalAccess(userId, goalId, capability)`,
+  which answers "Goal not found" to anyone who is not an active participant (the same answer as for
+  a goal that does not exist), then checks the role against the table in
+  `src/lib/domain/shared-goals.ts`. A shared goal's tasks are normal `tasks` rows owned by whoever
+  does them, so they appear in that person's My Day, calendar, timer and reminders; a database
+  trigger refuses a task linked to a goal its person neither owns nor takes part in. Shared goals
+  stay top-level (no parent, no child goals: checks and a trigger enforce it) and are left out of
+  the personal goal forest, so the hierarchy, reviews and AI tools only see personal goals.
+  Invitations (`goal_invitations`) store only a SHA-256 hash of a 32-byte token. Direct invites
+  name one person (an account or an email), work once and expire after 7 days; link invites admit
+  any signed-in person as a member, up to `max_uses`, and can be withdrawn; someone who was removed
+  cannot come back through a link. Couple goals hold two people. Invites are rate limited (30 a day
+  per person), and finding people is limited to those you already share a goal with, so nobody can
+  probe which emails have accounts. Settings edits use an optimistic `version`; progress updates,
+  joins, removals and ownership changes lock the goal row. Deleting an account hands each shared
+  goal it owns to the longest-standing admin, then member. Participants can read shared rows under
+  RLS through `goalflow_is_participant()`.
+
 ## Data model
 
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,
 recurring_rules, goals, goal_milestones, progress_snapshots, tasks, task_dependencies,
 task_checklist_items, work_sessions, reminders, notifications, push_subscriptions, notes, tags,
 note_tags, review_reports, habits, habit_checkins, password_reset_tokens, ai_suggestions,
-audit_events.
+audit_events, goal_participants, goal_invitations.

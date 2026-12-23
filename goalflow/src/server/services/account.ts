@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword } from "@/server/auth/password";
 import type { PreferencesSchema, RegisterSchema, ScheduleSchema } from "@/lib/validation/account";
 import { audit } from "./audit";
 import { syncSystemReminders } from "./reminders";
+import { handOverSharedGoals } from "./shared-goals";
 
 export class AccountError extends Error {}
 
@@ -168,6 +169,7 @@ export async function exportUserData(userId: string) {
       d.select().from(s.habitCheckins).where(eq(s.habitCheckins.userId, userId)),
       d.select().from(s.aiSuggestions).where(eq(s.aiSuggestions.userId, userId)),
     ]);
+  const sharedGoalMemberships = await d.select().from(s.goalParticipants).where(eq(s.goalParticipants.userId, userId));
   const noteTags = await d
     .select({ noteId: s.noteTags.noteId, tagId: s.noteTags.tagId })
     .from(s.noteTags)
@@ -197,6 +199,7 @@ export async function exportUserData(userId: string) {
     habits,
     habitCheckins,
     suggestions,
+    sharedGoalMemberships,
   };
 }
 
@@ -204,5 +207,9 @@ export async function exportUserData(userId: string) {
 export async function deleteAccount(userId: string, password: string) {
   const [u] = await db().select().from(s.users).where(eq(s.users.id, userId));
   if (!u || !(await verifyPassword(password, u.passwordHash))) throw new AccountError("Password is incorrect.");
-  await db().delete(s.users).where(eq(s.users.id, userId));
+  await db().transaction(async (tx) => {
+    // Shared goals this account owns pass to someone else in them instead of disappearing for everyone.
+    await handOverSharedGoals(tx, userId);
+    await tx.delete(s.users).where(eq(s.users.id, userId));
+  });
 }

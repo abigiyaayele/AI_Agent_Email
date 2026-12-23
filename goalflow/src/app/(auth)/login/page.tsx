@@ -36,7 +36,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </ActionForm>
       <p className="mt-4 text-center text-sm text-muted">
         New here?{" "}
-        <Link className="text-accent underline" href="/register">
+        <Link className="text-accent underline" href={next ? `/register?next=${encodeURIComponent(next)}` : "/register"}>
           Create an account
         </Link>
       </p>
