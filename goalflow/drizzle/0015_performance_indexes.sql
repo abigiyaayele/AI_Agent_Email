@@ -1,0 +1,1 @@
+CREATE INDEX "milestones_user_idx" ON "goal_milestones" USING btree ("user_id");

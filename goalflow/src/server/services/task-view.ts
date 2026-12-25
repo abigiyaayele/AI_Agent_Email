@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import type { TaskItem } from "@/components/tasks/task-list";
 import type { GoalOption } from "@/components/tasks/task-form";
 import { formatInstant } from "@/lib/domain/periods";
@@ -37,27 +38,36 @@ export function toTaskItem(row: { task: s.Task; goalTitle: string | null; tags?:
 /** Open goals (with milestones) for task linking dropdowns: your own goals and shared goals you take part in. */
 export async function goalOptions(userId: string): Promise<GoalOption[]> {
   const open = inArray(s.goals.status, ["active", "not_started", "on_hold"]);
-  const goals = await db()
-    .selectDistinct({ id: s.goals.id, title: s.goals.title, level: s.goals.level, kind: s.goals.kind, startDate: s.goals.startDate, sortOrder: s.goals.sortOrder })
-    .from(s.goals)
-    .leftJoin(
-      s.goalParticipants,
-      and(eq(s.goalParticipants.goalId, s.goals.id), eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active")),
-    )
-    .where(and(open, or(eq(s.goals.userId, userId), isNotNull(s.goalParticipants.id))))
-    .orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder));
-  const ids = goals.map((g) => g.id);
-  const ms = ids.length
-    ? await db()
-        .select({ id: s.goalMilestones.id, title: s.goalMilestones.title, goalId: s.goalMilestones.goalId })
-        .from(s.goalMilestones)
-        .where(inArray(s.goalMilestones.goalId, ids))
-    : [];
-  return goals.map((g) => ({
+  // Your own goals plus shared goals you take part in. Written as a union so each half uses its
+  // index (an OR across a join made Postgres scan every goal in the database).
+  const ids = () =>
+    unionAll(
+      db().select({ id: s.goals.id }).from(s.goals).where(eq(s.goals.userId, userId)),
+      db()
+        .select({ id: s.goalParticipants.goalId })
+        .from(s.goalParticipants)
+        .where(and(eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active"))),
+    );
+  // Goals and their milestones load at the same time.
+  const [rows, ms] = await Promise.all([
+    db()
+      .select({ id: s.goals.id, title: s.goals.title, level: s.goals.level, kind: s.goals.kind, startDate: s.goals.startDate, sortOrder: s.goals.sortOrder })
+      .from(s.goals)
+      .where(and(open, inArray(s.goals.id, ids())))
+      .orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder)),
+    db()
+      .select({ id: s.goalMilestones.id, title: s.goalMilestones.title, goalId: s.goalMilestones.goalId })
+      .from(s.goalMilestones)
+      .innerJoin(s.goals, eq(s.goals.id, s.goalMilestones.goalId))
+      .where(and(open, inArray(s.goals.id, ids()))),
+  ]);
+  const msByGoal = new Map<string, typeof ms>();
+  for (const m of ms) msByGoal.set(m.goalId, [...(msByGoal.get(m.goalId) ?? []), m]);
+  return rows.map((g) => ({
     id: g.id,
     title: g.kind === "personal" ? g.title : `${g.title} (shared)`,
     level: g.level,
-    milestones: ms.filter((m) => m.goalId === g.id),
+    milestones: msByGoal.get(g.id) ?? [],
   }));
 }
 

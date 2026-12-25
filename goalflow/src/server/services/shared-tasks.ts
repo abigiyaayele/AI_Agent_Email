@@ -452,7 +452,7 @@ export async function getSharedBoard(
     .where(and(eq(s.goalParticipants.goalId, goalId), eq(s.goalParticipants.status, "active")))
     .orderBy(asc(s.goalParticipants.joinedAt));
   // Repeating tasks are stored as concrete copies; make sure this window's exist for everyone.
-  for (const p of people) await materializeRecurring(p.userId, from, to, goalId);
+  await Promise.all(people.map((p) => materializeRecurring(p.userId, from, to, goalId)));
 
   const showAll = goal.visibility === "everyone" || role !== "member";
   const visible: SQL | undefined = showAll

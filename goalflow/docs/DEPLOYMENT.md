@@ -15,6 +15,18 @@ periodically; pick the option that matches your host.
    - Vercel Cron, GitHub Actions or any cron service calling
      `curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://YOUR_APP/api/cron/reminders`
 
+### Keep the app next to its database
+
+Every page makes a few database round trips, so the distance between the app's servers and the
+database matters more than anything else for speed. On Vercel, open **Project → Settings →
+Functions → Function Region** and pick the region closest to your database (for Supabase, the
+region shown under **Project Settings → General**). An app in Washington talking to a database in
+Frankfurt adds roughly 90 ms to *every* round trip; in the same region it is 1–2 ms.
+
+For Supabase on Vercel, use the **transaction pooler** connection string (port 6543) for
+`DATABASE_URL` so short-lived functions reuse pooled connections instead of opening new ones.
+Keep using the session pooler or direct string (port 5432) when you run `npm run db:migrate`.
+
 ## Option B: A single server or container (VPS, Railway, Fly.io, Render)
 
 ```bash
