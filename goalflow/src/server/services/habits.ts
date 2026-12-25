@@ -144,13 +144,22 @@ export type HabitSummary = Awaited<ReturnType<typeof listHabits>>[number];
 
 /** Habits with their streaks, this week's progress, recent days and 30-day consistency. */
 export async function listHabits(userId: string, today: string, weekStartsOn = 1, opts: { archived?: boolean } = {}) {
-  const habits = await db()
-    .select({ habit: s.habits, goalTitle: s.goals.title })
-    .from(s.habits)
-    .leftJoin(s.goals, eq(s.goals.id, s.habits.goalId))
-    .where(and(eq(s.habits.userId, userId), opts.archived ? isNotNull(s.habits.archivedAt) : isNull(s.habits.archivedAt)))
-    .orderBy(asc(s.habits.sortOrder), asc(s.habits.createdAt));
-  const logs = await loadEntries(userId, habits.map((h) => h.habit.id));
+  const which = and(eq(s.habits.userId, userId), opts.archived ? isNotNull(s.habits.archivedAt) : isNull(s.habits.archivedAt));
+  // Habits and their check-ins load at the same time (one round trip instead of two).
+  const [habits, checkins] = await Promise.all([
+    db()
+      .select({ habit: s.habits, goalTitle: s.goals.title })
+      .from(s.habits)
+      .leftJoin(s.goals, eq(s.goals.id, s.habits.goalId))
+      .where(which)
+      .orderBy(asc(s.habits.sortOrder), asc(s.habits.createdAt)),
+    db()
+      .select({ habitId: s.habitCheckins.habitId, date: s.habitCheckins.date, value: s.habitCheckins.value })
+      .from(s.habitCheckins)
+      .innerJoin(s.habits, eq(s.habits.id, s.habitCheckins.habitId))
+      .where(and(eq(s.habitCheckins.userId, userId), which)),
+  ]);
+  const logs = groupEntries(checkins);
   const last7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   return habits.map(({ habit, goalTitle }) => {
     const entries = logs.get(habit.id) ?? new Map();
@@ -196,8 +205,7 @@ export async function getHabit(userId: string, id: string, today: string) {
 
 /** Logs per habit (date → the day's value, null for check habits), optionally limited to a date range. */
 export async function loadEntries(userId: string, habitIds: string[], from?: string, to?: string) {
-  const out = new Map<string, HabitEntries>();
-  if (!habitIds.length) return out;
+  if (!habitIds.length) return new Map<string, HabitEntries>();
   const rows = await db()
     .select({ habitId: s.habitCheckins.habitId, date: s.habitCheckins.date, value: s.habitCheckins.value })
     .from(s.habitCheckins)
@@ -209,6 +217,11 @@ export async function loadEntries(userId: string, habitIds: string[], from?: str
         to ? lte(s.habitCheckins.date, to) : undefined,
       ),
     );
+  return groupEntries(rows);
+}
+
+function groupEntries(rows: { habitId: string; date: string; value: number | null }[]) {
+  const out = new Map<string, HabitEntries>();
   for (const r of rows) {
     const map = out.get(r.habitId) ?? new Map<string, number | null>();
     map.set(r.date, r.value);

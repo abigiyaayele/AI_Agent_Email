@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { COUPLE_PARTICIPANTS, MAX_PARTICIPANTS, type ParticipantRole } from "@/lib/constants";
 import { expectedPct, paceStatus } from "@/lib/domain/pace";
 import { computeTreeProgress, type ProgressResult } from "@/lib/domain/progress";
@@ -574,10 +574,15 @@ export async function declineInvite(userId: string, inviteId: string) {
 
 /** Pending invitations addressed to this person (by account or by email), newest first. */
 export async function listMyInvitations(userId: string) {
-  const [user] = await db().select({ email: s.users.email }).from(s.users).where(eq(s.users.id, userId));
-  if (!user) return [];
+  // One round trip: the invitee's email and each goal's head count are subqueries, not separate reads.
+  const myEmail = sql`(select lower(${s.users.email}) from ${s.users} where ${s.users.id} = ${userId})`;
   const rows = await db()
-    .select({ invite: s.goalInvitations, goal: s.goals, inviterName: s.users.name })
+    .select({
+      invite: s.goalInvitations,
+      goal: s.goals,
+      inviterName: s.users.name,
+      people: sql<number>`(select count(*)::int from ${s.goalParticipants} where ${s.goalParticipants.goalId} = ${s.goals.id} and ${s.goalParticipants.status} = 'active')`,
+    })
     .from(s.goalInvitations)
     .innerJoin(s.goals, eq(s.goals.id, s.goalInvitations.goalId))
     .innerJoin(s.users, eq(s.users.id, s.goalInvitations.invitedBy))
@@ -586,33 +591,22 @@ export async function listMyInvitations(userId: string) {
         eq(s.goalInvitations.kind, "direct"),
         eq(s.goalInvitations.status, "pending"),
         gt(s.goalInvitations.expiresAt, new Date()),
-        or(eq(s.goalInvitations.inviteeUserId, userId), eq(s.goalInvitations.inviteeEmail, user.email.toLowerCase())),
+        or(eq(s.goalInvitations.inviteeUserId, userId), sql`${s.goalInvitations.inviteeEmail} = ${myEmail}`),
       ),
     )
     .orderBy(desc(s.goalInvitations.createdAt));
-  const counts = await participantCounts(rows.map((r) => r.goal.id));
   return rows.map((r) => ({
     id: r.invite.id,
     role: r.invite.role,
     expiresAt: r.invite.expiresAt,
     inviterName: r.inviterName,
     goal: { id: r.goal.id, title: r.goal.title, kind: r.goal.kind, icon: r.goal.icon, color: r.goal.color, targetDate: r.goal.targetDate, purpose: r.goal.purpose },
-    people: counts.get(r.goal.id) ?? 0,
+    people: r.people,
   }));
 }
 
 export async function pendingInvitationCount(userId: string) {
   return (await listMyInvitations(userId)).length;
-}
-
-async function participantCounts(goalIds: string[]) {
-  if (!goalIds.length) return new Map<string, number>();
-  const rows = await db()
-    .select({ goalId: s.goalParticipants.goalId, n: sql<number>`count(*)::int` })
-    .from(s.goalParticipants)
-    .where(and(inArray(s.goalParticipants.goalId, goalIds), eq(s.goalParticipants.status, "active")))
-    .groupBy(s.goalParticipants.goalId);
-  return new Map(rows.map((r) => [r.goalId, r.n]));
 }
 
 // ---------------------------------------------------------------- people
@@ -821,8 +815,9 @@ function buildCards(
   });
 }
 
-async function loadGoalBits(goalIds: string[]) {
-  if (!goalIds.length) return { people: [], milestones: [], tasks: [] as TaskRow[] };
+/** `goalIds` can be a list or a subquery of ids, so callers can load these alongside the goals themselves. */
+async function loadGoalBits(goalIds: string[] | SQLWrapper) {
+  if (Array.isArray(goalIds) && !goalIds.length) return { people: [], milestones: [], tasks: [] as TaskRow[] };
   const [people, milestones, tasks] = await Promise.all([
     db()
       .select({
@@ -857,13 +852,18 @@ async function loadGoalBits(goalIds: string[]) {
 
 /** Every shared and couple goal this person actively takes part in, with progress and people. */
 export async function listSharedGoals(userId: string, today: string, now = new Date()): Promise<SharedGoalCard[]> {
-  const rows = await db()
-    .select({ goal: s.goals, role: s.goalParticipants.role })
-    .from(s.goalParticipants)
-    .innerJoin(s.goals, eq(s.goals.id, s.goalParticipants.goalId))
-    .where(and(eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active"), ne(s.goals.kind, "personal")))
-    .orderBy(asc(s.goals.targetDate));
-  const bits = await loadGoalBits(rows.map((r) => r.goal.id));
+  const mine = and(eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active"), ne(s.goals.kind, "personal"));
+  // The goals and everything on their cards load at the same time: the second query finds the
+  // same goals through a subquery instead of waiting for the first.
+  const [rows, bits] = await Promise.all([
+    db()
+      .select({ goal: s.goals, role: s.goalParticipants.role })
+      .from(s.goalParticipants)
+      .innerJoin(s.goals, eq(s.goals.id, s.goalParticipants.goalId))
+      .where(mine)
+      .orderBy(asc(s.goals.targetDate)),
+    loadGoalBits(db().select({ id: s.goalParticipants.goalId }).from(s.goalParticipants).innerJoin(s.goals, eq(s.goals.id, s.goalParticipants.goalId)).where(mine)),
+  ]);
   return buildCards(rows, bits.people, bits.milestones, bits.tasks, today, now);
 }
 

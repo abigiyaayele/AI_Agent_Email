@@ -598,43 +598,52 @@ export async function syncJointSiblings(tx: Executor, t: s.Task, actorId: string
  * (recurrence_parent_id, scheduled_start) makes repeated calls safe).
  */
 export async function materializeRecurring(userId: string, from: Date, to: Date, goalId?: string) {
+  // Each template comes with the start times of its copies already in the window, so when they all
+  // exist (the usual case) nothing is written and the page saves a round trip.
   const templates = await db()
-    .select({ t: s.tasks, r: s.recurringRules })
+    .select({
+      t: s.tasks,
+      r: s.recurringRules,
+      existing: sql<number[]>`(select coalesce(json_agg(floor(extract(epoch from c.scheduled_start) * 1000)), '[]'::json) from ${s.tasks} c where c.recurrence_parent_id = ${s.tasks.id} and c.scheduled_start >= ${from} and c.scheduled_start < ${to})`,
+    })
     .from(s.tasks)
     .innerJoin(s.recurringRules, eq(s.recurringRules.id, s.tasks.recurringRuleId))
     .where(and(eq(s.tasks.userId, userId), isNull(s.tasks.recurrenceParentId), goalId ? eq(s.tasks.goalId, goalId) : undefined));
-  let created = 0;
-  for (const { t, r } of templates) {
+  // Collect every missing occurrence first and write them in one statement: one database round
+  // trip however many repeating tasks there are (this runs on every dashboard, My Day and calendar load).
+  const values: (typeof s.tasks.$inferInsert)[] = [];
+  for (const { t, r, existing } of templates) {
     if (!t.scheduledStart) continue;
+    const have = new Set(existing.map(Number));
     const duration = t.scheduledEnd ? t.scheduledEnd.getTime() - t.scheduledStart.getTime() : (t.estimatedMinutes ?? 30) * 60_000;
     const occ = occurrencesBetween(
       { freq: r.freq, interval: r.interval, byWeekday: r.byWeekday, byMonthDay: r.byMonthDay, startLocal: r.startLocal, timezone: r.timezone, untilDate: r.untilDate, count: r.count },
       from,
       to,
-    ).filter((d) => d.getTime() !== t.scheduledStart!.getTime());
-    if (!occ.length) continue;
-    const rows = await db()
-      .insert(s.tasks)
-      .values(
-        occ.map((start) => ({
-          userId,
-          title: t.title,
-          description: t.description,
-          priority: t.priority,
-          goalId: t.goalId,
-          milestoneId: t.milestoneId,
-          estimatedMinutes: t.estimatedMinutes,
-          scheduledStart: start,
-          scheduledEnd: new Date(start.getTime() + duration),
-          allowOverlap: t.allowOverlap,
-          recurrenceParentId: t.id,
-          assignedBy: t.assignedBy,
-          jointId: t.jointId,
-          jointMode: t.jointMode,
-        })),
-      )
-      .onConflictDoNothing()
-      .returning({ id: s.tasks.id });
+    ).filter((d) => d.getTime() !== t.scheduledStart!.getTime() && !have.has(d.getTime()));
+    for (const start of occ) {
+      values.push({
+        userId,
+        title: t.title,
+        description: t.description,
+        priority: t.priority,
+        goalId: t.goalId,
+        milestoneId: t.milestoneId,
+        estimatedMinutes: t.estimatedMinutes,
+        scheduledStart: start,
+        scheduledEnd: new Date(start.getTime() + duration),
+        allowOverlap: t.allowOverlap,
+        recurrenceParentId: t.id,
+        assignedBy: t.assignedBy,
+        jointId: t.jointId,
+        jointMode: t.jointMode,
+      });
+    }
+  }
+  let created = 0;
+  // Chunked to stay well under Postgres's limit on parameters per statement.
+  for (let i = 0; i < values.length; i += 500) {
+    const rows = await db().insert(s.tasks).values(values.slice(i, i + 500)).onConflictDoNothing().returning({ id: s.tasks.id });
     created += rows.length;
   }
   return created;
@@ -698,15 +707,19 @@ export async function listTasks(userId: string, tz: string, f: TaskFilters = {},
                 sql`case ${s.tasks.priority} when 'critical' then 0 when 'high' then 1 when 'medium' then 2 else 3 end`,
                 sql`coalesce(${s.tasks.scheduledStart}, ${s.tasks.dueAt}) asc nulls last`,
               ];
-  const rows = await db()
-    .select({ task: s.tasks, goalTitle: s.goals.title, goalCategory: s.goals.category })
+  // Each task's tags come back in the same query (a subquery), saving a second round trip.
+  return db()
+    .select({
+      task: s.tasks,
+      goalTitle: s.goals.title,
+      goalCategory: s.goals.category,
+      tags: sql<string[]>`coalesce((select array_agg(tg.name order by tg.name) from ${s.taskTags} tt join ${s.tags} tg on tg.id = tt.tag_id where tt.task_id = ${s.tasks.id}), '{}')`,
+    })
     .from(s.tasks)
     .leftJoin(s.goals, eq(s.goals.id, s.tasks.goalId))
     .where(and(...conds))
     .orderBy(...order)
     .limit(500);
-  const tagMap = await tagsForTasks(rows.map((r) => r.task.id));
-  return rows.map((r) => ({ ...r, tags: tagMap.get(r.task.id) ?? [] }));
 }
 
 /** Tasks anchored (scheduled, or due if unscheduled) in a time range. */

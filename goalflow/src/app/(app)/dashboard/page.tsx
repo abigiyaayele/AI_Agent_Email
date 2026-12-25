@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import { AlertTriangle, CalendarClock, Flame } from "lucide-react";
 import { HabitLogControl } from "@/components/habits/habit-client";
@@ -16,7 +17,7 @@ import * as s from "@/server/db/schema";
 import { listSchedules } from "@/server/services/account";
 import { listHabits } from "@/server/services/habits";
 import { loadGoalForest } from "@/server/services/goals";
-import { TogetherSummary } from "@/components/together/summary";
+import { loadTogetherSummary, TogetherSummary } from "@/components/together/summary";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
 import { materializeRecurring, sortByPriority, tasksInRange, toLoadTask } from "@/server/services/tasks";
 import { buildTimesheet } from "@/server/services/timesheet";
@@ -33,9 +34,15 @@ export default async function DashboardPage() {
   const today = todayIn(tz, now);
   const { start, end } = dayBounds(today, tz);
   const week = periodContaining("week", today, tz, prefs.weekStartsOn);
+  // Everything that doesn't read tasks starts now, while repeating tasks are filled in.
+  const together = loadTogetherSummary(user.id, today);
+  const independent = Promise.all([listSchedules(user.id), goalOptions(user.id), listHabits(user.id, today, prefs.weekStartsOn)]);
+  // Both are awaited below; this only stops an early failure from being reported as unhandled.
+  together.catch(() => {});
+  independent.catch(() => {});
   await materializeRecurring(user.id, start, dayBounds(addDays(today, 7), tz).end);
 
-  const [rows, overdue, upcoming, forest, schedules, goals, sheet, habits] = await Promise.all([
+  const [rows, overdue, upcoming, forest, sheet, [schedules, goals, habits]] = await Promise.all([
     tasksInRange(user.id, start, end),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -52,10 +59,8 @@ export default async function DashboardPage() {
       .orderBy(asc(s.tasks.dueAt))
       .limit(8),
     loadGoalForest(user.id, today),
-    listSchedules(user.id),
-    goalOptions(user.id),
     buildTimesheet(user.id, tz, eachDate(week.start, week.end), now),
-    listHabits(user.id, today, prefs.weekStartsOn),
+    independent,
   ]);
   const todayHabits = habits.filter((h) => h.dueToday || (h.doneToday && h.habit.kind === "build"));
   // Habits to quit are listed after the rest: there is nothing to do, only a slip to log.
@@ -126,7 +131,9 @@ export default async function DashboardPage() {
         <QuickAdd date={today} goals={goals} />
       </Card>
 
-      <TogetherSummary userId={user.id} today={today} />
+      <Suspense fallback={null}>
+        <TogetherSummary data={together} />
+      </Suspense>
 
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="@container space-y-5 lg:col-span-3">

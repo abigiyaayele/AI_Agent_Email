@@ -288,7 +288,7 @@ export const goalMilestones = pgTable(
     completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("milestones_goal_idx").on(t.goalId)],
+  (t) => [index("milestones_goal_idx").on(t.goalId), index("milestones_user_idx").on(t.userId)],
 );
 
 export const progressSnapshots = pgTable(

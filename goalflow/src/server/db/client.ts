@@ -17,6 +17,13 @@ export function db(): DB {
     new Pool({
       connectionString: url,
       max: Number(process.env.DATABASE_POOL_MAX ?? 10),
+      // Opening a connection takes several round trips (TCP, TLS, sign-in), which costs far more
+      // than the queries on a page. pg's default closes idle connections after 10 seconds, so a
+      // person who paused between clicks paid that cost again on almost every page. Keep them for
+      // 5 minutes instead (DATABASE_IDLE_TIMEOUT_MS overrides), with TCP keep-alive so idle
+      // connections aren't silently dropped by the network in between.
+      idleTimeoutMillis: Number(process.env.DATABASE_IDLE_TIMEOUT_MS ?? 300_000),
+      keepAlive: true,
       ssl: /sslmode=require|supabase\.(co|com)/.test(url) ? { rejectUnauthorized: false } : undefined,
     });
   globalForDb.__goalflowPool = pool;

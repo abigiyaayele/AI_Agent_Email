@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
@@ -112,6 +112,20 @@ function isActive(path: string, href: string) {
 
 const GROUP_KEY = "goalflow:nav-open";
 
+/**
+ * Spinner on the link that was just clicked, shown until the next page arrives, so a tap gets
+ * feedback straight away even when the page takes a moment to load.
+ */
+function LinkPending({ className }: { className?: string }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span className={cn("inline-flex", className)} aria-hidden>
+      <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-pulse" />
+    </span>
+  );
+}
+
 function NavLink({ item, path, unread, onNavigate, nested }: { item: NavItem; path: string; unread: number; onNavigate?: () => void; nested?: boolean }) {
   const { href, label, icon: Icon } = item;
   const active = isActive(path, href);
@@ -128,6 +142,7 @@ function NavLink({ item, path, unread, onNavigate, nested }: { item: NavItem; pa
     >
       <Icon size={nested ? 14 : 16} aria-hidden />
       <span className="flex-1">{label}</span>
+      <LinkPending />
       {href === "/notifications" && unread > 0 ? (
         <span className="rounded-full bg-accent px-1.5 text-xs text-accent-fg">
           {unread}
@@ -264,8 +279,9 @@ export function MobileNav({ unread, footer }: { unread: number; footer?: React.R
             key={href}
             href={href}
             aria-current={isActive(path, href) ? "page" : undefined}
-            className={cn("flex flex-col items-center gap-0.5 py-2 text-[11px]", isActive(path, href) ? "text-accent" : "text-muted")}
+            className={cn("relative flex flex-col items-center gap-0.5 py-2 text-[11px]", isActive(path, href) ? "text-accent" : "text-muted")}
           >
+            <LinkPending className="absolute top-1.5 right-1/4" />
             <Icon size={20} aria-hidden />
             {label.replace("Goal Hierarchy", "Goals").replace("All Tasks", "Tasks")}
           </Link>

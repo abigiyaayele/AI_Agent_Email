@@ -4,9 +4,14 @@ import { Card, CardHeader } from "@/components/ui";
 import { listSharedGoals, pendingInvitationCount } from "@/server/services/shared-goals";
 import { AvatarStack, GoalIcon, ProgressRing } from "./visuals";
 
+/** Data for the Together card. The dashboard starts this as soon as it knows who you are, so it loads alongside everything else. */
+export function loadTogetherSummary(userId: string, today: string) {
+  return Promise.all([listSharedGoals(userId, today), pendingInvitationCount(userId)]);
+}
+
 /** Dashboard card: the shared goals you're in, how far along they are, and who's with you. */
-export async function TogetherSummary({ userId, today }: { userId: string; today: string }) {
-  const [cards, invitations] = await Promise.all([listSharedGoals(userId, today), pendingInvitationCount(userId)]);
+export async function TogetherSummary({ data }: { data: ReturnType<typeof loadTogetherSummary> }) {
+  const [cards, invitations] = await data;
   const open = cards.filter((c) => c.goal.status === "active" || c.goal.status === "not_started" || c.goal.status === "on_hold");
   if (!open.length && !invitations) return null;
   return (

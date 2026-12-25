@@ -39,8 +39,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const from = periodContaining("day", gridStart, tz).startInstant;
   const to = periodContaining("day", gridEnd, tz).endExclusive;
 
+  // Queries that don't read tasks start while repeating tasks are filled in.
+  const independent = Promise.all([listSchedules(user.id), goalOptions(user.id)]);
+  independent.catch(() => {}); // awaited below; only stops an early failure being reported as unhandled
   await materializeRecurring(user.id, from, to);
-  const [rows, schedules, goals] = await Promise.all([tasksInRange(user.id, from, to), listSchedules(user.id), goalOptions(user.id)]);
+  const [rows, [schedules, goals]] = await Promise.all([tasksInRange(user.id, from, to), independent]);
   const dates = eachDate(gridStart, gridEnd);
   const prev = shiftPeriod(period, -1, tz, prefs.weekStartsOn).start;
   const next = shiftPeriod(period, 1, tz, prefs.weekStartsOn).start;
