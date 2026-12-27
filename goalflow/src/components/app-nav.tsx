@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BarChart3,
-  Bell,
   BookOpen,
   CalendarDays,
   CalendarRange,
@@ -17,7 +16,6 @@ import {
   History,
   HeartHandshake,
   LayoutDashboard,
-  Lightbulb,
   ListTodo,
   Mail,
   Menu,
@@ -93,15 +91,23 @@ export const NAV_TREE: NavEntry[] = [
   { href: "/notes", label: "Notes & Journal", icon: BookOpen, tone: "pink" },
   TRACKING_GROUP,
   { href: "/time", label: "Timesheet", icon: Clock, tone: "violet" },
-  { href: "/assistant", label: "AI Assistant", icon: Sparkles, tone: "violet" },
   { href: "/chat", label: "Chat", icon: MessageCircle, tone: "sky" },
-  { href: "/suggestions", label: "Suggestions", icon: Lightbulb, tone: "sun" },
-  { href: "/notifications", label: "Notifications", icon: Bell, tone: "coral" },
   { href: "/settings", label: "Settings", icon: Settings, tone: "slate" },
 ];
 
 /** Flat list of every destination, in menu order. */
 export const NAV: NavItem[] = NAV_TREE.flatMap((e) => ("group" in e ? e.items : [e]));
+
+/** Pages reached from the top bar rather than the menu. */
+const BAR_PAGES: Record<string, string> = { "/assistant": "AI Assistant", "/suggestions": "Suggestions", "/notifications": "Notifications" };
+
+/** Name of the page at `path`, for the top bar: the most specific menu entry that contains it. */
+export function pageTitle(path: string) {
+  const bar = Object.entries(BAR_PAGES).find(([href]) => matches(path, href));
+  if (bar) return bar[1];
+  const hit = NAV.filter((i) => matches(path, i.href)).sort((a, b) => b.href.length - a.href.length)[0];
+  return hit?.label ?? "GoalFlow";
+}
 
 const MOBILE = ["/dashboard", "/today", "/calendar", "/tasks", "/goals"];
 
@@ -252,7 +258,7 @@ export function Sidebar({ unread, footer }: { unread: number; footer?: React.Rea
   );
 }
 
-export function MobileNav({ unread, footer }: { unread: number; footer?: React.ReactNode }) {
+export function MobileNav({ unread, footer, actions, menuTop }: { unread: number; footer?: React.ReactNode; actions?: React.ReactNode; menuTop?: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -262,13 +268,10 @@ export function MobileNav({ unread, footer }: { unread: number; footer?: React.R
         <button type="button" className="rounded-lg p-2 hover:bg-surface-2" onClick={() => setOpen(true)} aria-label="Open menu">
           <Menu size={20} />
         </button>
-        <Link href="/dashboard" className="font-semibold">
+        <Link href="/dashboard" className="flex-1 px-1 font-semibold">
           GoalFlow
         </Link>
-        <Link href="/notifications" className="relative rounded-lg p-2 hover:bg-surface-2" aria-label={`Notifications, ${unread} unread`}>
-          <Bell size={20} />
-          {unread > 0 ? <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent" /> : null}
-        </Link>
+        <div className="flex items-center gap-1.5">{actions}</div>
       </div>
       {open ? (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
@@ -279,6 +282,11 @@ export function MobileNav({ unread, footer }: { unread: number; footer?: React.R
                 <X size={18} />
               </button>
             </div>
+            {menuTop ? (
+              <div className="mb-2" onClickCapture={() => setOpen(false)}>
+                {menuTop}
+              </div>
+            ) : null}
             <div className="flex-1 overflow-y-auto">
               <NavLinks path={path} unread={unread} onNavigate={() => setOpen(false)} />
             </div>
