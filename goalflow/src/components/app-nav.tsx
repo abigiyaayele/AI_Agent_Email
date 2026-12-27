@@ -35,22 +35,25 @@ import {
 } from "lucide-react";
 import { cn } from "@/components/ui";
 
-type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
-type NavGroup = { group: string; label: string; icon: typeof LayoutDashboard; items: NavItem[] };
+/** Bright colour for the item's icon chip (a `pop-*` class from globals.css). */
+type Tone = "sun" | "orange" | "coral" | "pink" | "violet" | "indigo" | "sky" | "teal" | "green" | "slate";
+type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; tone?: Tone };
+type NavGroup = { group: string; label: string; icon: typeof LayoutDashboard; tone?: Tone; items: NavItem[] };
 type NavEntry = NavItem | NavGroup;
 
 export const PLANNING_GROUP: NavGroup = {
   group: "planning",
   label: "Goals & Planning",
   icon: Route,
+  tone: "violet",
   items: [
-    { href: "/goals", label: "Goal Hierarchy", icon: Network },
-    { href: "/plan/day", label: "Daily Planning", icon: Sun },
-    { href: "/plan/week", label: "Weekly Planning", icon: CalendarRange },
-    { href: "/plan/month", label: "Monthly Planning", icon: CalendarRange },
-    { href: "/plan/quarter", label: "Quarterly Planning", icon: CalendarRange },
-    { href: "/plan/half", label: "Six-Month Planning", icon: CalendarRange },
-    { href: "/plan/year", label: "Yearly Planning", icon: Target },
+    { href: "/goals", label: "Goal Hierarchy", icon: Network, tone: "violet" },
+    { href: "/plan/day", label: "Daily Planning", icon: Sun, tone: "sun" },
+    { href: "/plan/week", label: "Weekly Planning", icon: CalendarRange, tone: "sky" },
+    { href: "/plan/month", label: "Monthly Planning", icon: CalendarRange, tone: "indigo" },
+    { href: "/plan/quarter", label: "Quarterly Planning", icon: CalendarRange, tone: "teal" },
+    { href: "/plan/half", label: "Six-Month Planning", icon: CalendarRange, tone: "pink" },
+    { href: "/plan/year", label: "Yearly Planning", icon: Target, tone: "coral" },
   ],
 };
 
@@ -58,10 +61,11 @@ export const TRACKING_GROUP: NavGroup = {
   group: "tracking",
   label: "Progress & Habits",
   icon: TrendingUp,
+  tone: "orange",
   items: [
-    { href: "/progress", label: "Progress", icon: CircleCheckBig },
-    { href: "/habits", label: "Habits", icon: Flame },
-    { href: "/analytics", label: "Analytics", icon: BarChart3 },
+    { href: "/progress", label: "Progress", icon: CircleCheckBig, tone: "green" },
+    { href: "/habits", label: "Habits", icon: Flame, tone: "orange" },
+    { href: "/analytics", label: "Analytics", icon: BarChart3, tone: "sky" },
   ],
 };
 
@@ -69,30 +73,31 @@ export const TOGETHER_GROUP: NavGroup = {
   group: "together",
   label: "Together",
   icon: Users,
+  tone: "pink",
   items: [
-    { href: "/together", label: "Shared Goals", icon: HeartHandshake },
-    { href: "/together/couple", label: "Us", icon: Heart },
-    { href: "/together/new", label: "New Goal", icon: Plus },
-    { href: "/together/invitations", label: "Invitations", icon: Mail },
-    { href: "/together/history", label: "History", icon: History },
+    { href: "/together", label: "Shared Goals", icon: HeartHandshake, tone: "pink" },
+    { href: "/together/couple", label: "Us", icon: Heart, tone: "coral" },
+    { href: "/together/new", label: "New Goal", icon: Plus, tone: "green" },
+    { href: "/together/invitations", label: "Invitations", icon: Mail, tone: "sky" },
+    { href: "/together/history", label: "History", icon: History, tone: "slate" },
   ],
 };
 
 export const NAV_TREE: NavEntry[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/today", label: "My Day", icon: Sun },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/tasks", label: "All Tasks", icon: ListTodo },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, tone: "indigo" },
+  { href: "/today", label: "My Day", icon: Sun, tone: "sun" },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays, tone: "sky" },
+  { href: "/tasks", label: "All Tasks", icon: ListTodo, tone: "teal" },
   PLANNING_GROUP,
   TOGETHER_GROUP,
-  { href: "/notes", label: "Notes & Journal", icon: BookOpen },
+  { href: "/notes", label: "Notes & Journal", icon: BookOpen, tone: "pink" },
   TRACKING_GROUP,
-  { href: "/time", label: "Timesheet", icon: Clock },
-  { href: "/assistant", label: "AI Assistant", icon: Sparkles },
-  { href: "/chat", label: "Chat", icon: MessageCircle },
-  { href: "/suggestions", label: "Suggestions", icon: Lightbulb },
-  { href: "/notifications", label: "Notifications", icon: Bell },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/time", label: "Timesheet", icon: Clock, tone: "violet" },
+  { href: "/assistant", label: "AI Assistant", icon: Sparkles, tone: "violet" },
+  { href: "/chat", label: "Chat", icon: MessageCircle, tone: "sky" },
+  { href: "/suggestions", label: "Suggestions", icon: Lightbulb, tone: "sun" },
+  { href: "/notifications", label: "Notifications", icon: Bell, tone: "coral" },
+  { href: "/settings", label: "Settings", icon: Settings, tone: "slate" },
 ];
 
 /** Flat list of every destination, in menu order. */
@@ -126,8 +131,17 @@ function LinkPending({ className }: { className?: string }) {
   );
 }
 
+/** The item's icon on a soft tile of its own colour, so each part of the app is easy to spot. */
+function IconChip({ icon: Icon, tone = "slate", small }: { icon: typeof LayoutDashboard; tone?: Tone; small?: boolean }) {
+  return (
+    <span className={cn("goal-tint goal-ink inline-flex shrink-0 items-center justify-center rounded-md", `pop-${tone}`, small ? "size-5" : "size-6")} aria-hidden>
+      <Icon size={small ? 12 : 14} strokeWidth={2.25} />
+    </span>
+  );
+}
+
 function NavLink({ item, path, unread, onNavigate, nested }: { item: NavItem; path: string; unread: number; onNavigate?: () => void; nested?: boolean }) {
-  const { href, label, icon: Icon } = item;
+  const { href, label, icon, tone } = item;
   const active = isActive(path, href);
   return (
     <Link
@@ -140,7 +154,7 @@ function NavLink({ item, path, unread, onNavigate, nested }: { item: NavItem; pa
         active ? "bg-accent-soft font-medium text-accent" : "text-fg/80 hover:bg-surface-2",
       )}
     >
-      <Icon size={nested ? 14 : 16} aria-hidden />
+      <IconChip icon={icon} tone={tone} small={nested} />
       <span className="flex-1">{label}</span>
       <LinkPending />
       {href === "/notifications" && unread > 0 ? (
@@ -175,7 +189,6 @@ function NavGroupItem({ group, path, unread, onNavigate }: { group: NavGroup; pa
     });
   };
   const id = `nav-group-${group.group}`;
-  const Icon = group.icon;
   return (
     <>
       <button
@@ -188,7 +201,7 @@ function NavGroupItem({ group, path, unread, onNavigate }: { group: NavGroup; pa
           containsActive && !open ? "bg-accent-soft font-medium text-accent" : containsActive ? "font-medium text-fg" : "text-fg/80",
         )}
       >
-        <Icon size={16} aria-hidden />
+        <IconChip icon={group.icon} tone={group.tone} />
         <span className="flex-1">{group.label}</span>
         <ChevronDown size={14} aria-hidden className={cn("transition-transform", open ? "rotate-180" : "")} />
       </button>
@@ -225,7 +238,10 @@ export function Sidebar({ unread, footer }: { unread: number; footer?: React.Rea
   const path = usePathname();
   return (
     <nav aria-label="Primary" className="flex h-full flex-col">
-      <Link href="/dashboard" className="mb-4 px-2.5 text-lg font-semibold tracking-tight">
+      <Link href="/dashboard" className="mb-4 flex items-center gap-2 px-2.5 text-lg font-semibold tracking-tight">
+        <span className="inline-flex size-7 items-center justify-center rounded-lg bg-gradient-to-br from-[var(--pop-orange)] via-[var(--pop-pink)] to-[var(--pop-violet)] text-white shadow-sm" aria-hidden>
+          <Sparkles size={15} strokeWidth={2.5} />
+        </span>
         GoalFlow
       </Link>
       <div className="flex-1 overflow-y-auto">

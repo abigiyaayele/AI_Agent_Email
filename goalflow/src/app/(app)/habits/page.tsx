@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Bell, Flame } from "lucide-react";
+import { Bell, CalendarCheck, CheckCheck, Flame, Percent } from "lucide-react";
 import { DayCell, HabitLogControl, NewHabitButton } from "@/components/habits/habit-client";
-import { logInfo, weeklyConsistency } from "@/components/habits/habit-bits";
+import { HabitBadge, logInfo, weeklyConsistency } from "@/components/habits/habit-bits";
 import { ConsistencyChart } from "@/components/progress/charts";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Stat } from "@/components/ui";
 import { badDayState, describeSchedule, describeTarget } from "@/lib/domain/habits";
@@ -45,14 +45,16 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
 
       {!showArchived && habits.length ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Done today" value={`${doneToday} / ${dueOrDone.length}`} hint={dueOrDone.length - doneToday > 0 ? `${dueOrDone.length - doneToday} still to do` : "all done for today"} />
+          <Stat tone="green" icon={<CheckCheck size={18} />} label="Done today" value={`${doneToday} / ${dueOrDone.length}`} hint={dueOrDone.length - doneToday > 0 ? `${dueOrDone.length - doneToday} still to do` : "all done for today"} />
           <Stat
+            tone="orange"
+            icon={<Flame size={18} />}
             label="Best current streak"
             value={best && best.streak.current ? plural(best.streak.current, best.streak.unit) : "–"}
             hint={best && best.streak.current ? best.habit.title : "check in to start a streak"}
           />
-          <Stat label="Consistency, 30 days" value={c30.expected ? `${Math.round((c30.done / c30.expected) * 100)}%` : "–"} hint={`${c30.done} of ${c30.expected} expected check-ins`} />
-          <Stat label="Total check-ins" value={habits.reduce((n, h) => n + h.total, 0)} hint={`across ${plural(habits.length, "habit")}`} />
+          <Stat tone="sky" icon={<Percent size={18} />} label="Consistency, 30 days" value={c30.expected ? `${Math.round((c30.done / c30.expected) * 100)}%` : "–"} hint={`${c30.done} of ${c30.expected} expected check-ins`} />
+          <Stat tone="violet" icon={<CalendarCheck size={18} />} label="Total check-ins" value={habits.reduce((n, h) => n + h.total, 0)} hint={`across ${plural(habits.length, "habit")}`} />
         </div>
       ) : null}
 
@@ -67,6 +69,7 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
             {habits.map((h) => (
               <li key={h.habit.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
                 {showArchived ? null : <HabitLogControl info={logInfo(h.habit)} date={today} done={h.doneToday} value={h.todayValue} />}
+                <HabitBadge emoji={h.habit.emoji} color={h.habit.color} />
                 <div className="min-w-0 flex-1 basis-48">
                   <Link href={`/habits/${h.habit.id}`} className="font-medium hover:underline">
                     {h.habit.title}

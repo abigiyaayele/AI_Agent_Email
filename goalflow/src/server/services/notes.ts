@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { NoteKind } from "@/lib/constants";
 import type { NoteCreateInput, NoteSaveInput } from "@/lib/validation/note";
 import { db, type Executor } from "@/server/db/client";
@@ -89,6 +89,23 @@ export async function saveNote(userId: string, id: string, input: NoteSaveInput)
 
 export async function setFavorite(userId: string, id: string, favorite: boolean) {
   await db().update(s.notes).set({ favorite }).where(and(eq(s.notes.id, id), eq(s.notes.userId, userId)));
+}
+
+/** Journal mood, 1 (awful) to 5 (great), or null to clear it. Only journal entries carry a mood. */
+export async function setMood(userId: string, id: string, mood: number | null) {
+  await db()
+    .update(s.notes)
+    .set({ mood })
+    .where(and(eq(s.notes.id, id), eq(s.notes.userId, userId), eq(s.notes.kind, "journal")));
+}
+
+/** Moods of journal entries between two dates (inclusive), by date. */
+export async function moodsBetween(userId: string, from: string, to: string) {
+  const rows = await db()
+    .select({ date: s.notes.journalDate, mood: s.notes.mood })
+    .from(s.notes)
+    .where(and(eq(s.notes.userId, userId), eq(s.notes.kind, "journal"), gte(s.notes.journalDate, from), lte(s.notes.journalDate, to)));
+  return new Map(rows.filter((r) => r.date && r.mood).map((r) => [r.date!, r.mood!]));
 }
 
 export async function deleteNote(userId: string, id: string) {

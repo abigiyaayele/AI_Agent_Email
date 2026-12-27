@@ -32,6 +32,8 @@ import {
   PARTICIPANT_STATUSES,
   GOAL_STATUSES,
   HABIT_FREQUENCIES,
+  HABIT_COLORS,
+  HABIT_EMOJIS,
   HABIT_KINDS,
   HABIT_MEASURES,
   METRIC_TYPES,
@@ -776,6 +778,8 @@ export const notes = pgTable(
       { onDelete: "set null" },
     ),
     journalDate: date("journal_date"),
+    /** Journal entries: how the day felt, 1 (awful) to 5 (great); null when not set. */
+    mood: integer("mood"),
     favorite: boolean("favorite").notNull().default(false),
     search: tsvector("search").generatedAlwaysAs(
       sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(body, ''))`,
@@ -879,6 +883,10 @@ export const habits = pgTable(
     timesPerWeek: integer("times_per_week").notNull().default(3),
     /** "build" (do it) or "quit" (avoid it; a logged day is a slip). */
     kind: text("kind", { enum: HABIT_KINDS }).notNull().default("build"),
+    /** Emoji shown beside the habit. */
+    emoji: text("emoji", { enum: HABIT_EMOJIS }).notNull().default("✨"),
+    /** Bright colour for the habit's tile and check circle (a `pop-*` name). */
+    color: text("color", { enum: HABIT_COLORS }).notNull().default("orange"),
     /** "check" (done or not), "amount" (in `unit`) or "duration" (minutes). */
     measure: text("measure", { enum: HABIT_MEASURES }).notNull().default("check"),
     /**

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { celebrate } from "@/components/ui/celebrate";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AlertTriangle, ArrowRightCircle, Plus, Repeat } from "lucide-react";
@@ -71,16 +72,18 @@ export function TaskRow({
       ) : (
       <input
         type="checkbox"
-        className="h-4 w-4"
+        className="h-4 w-4 accent-[var(--pop-green)]"
         checked={done}
         disabled={pending}
         aria-label={done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}
-        onChange={(e) =>
+        onChange={(e) => {
+          const checked = e.target.checked;
+          if (checked) celebrate(e.currentTarget);
           start(async () => {
-            const r = await setTaskStatusAction(t.id, e.target.checked ? "done" : "todo");
+            const r = await setTaskStatusAction(t.id, checked ? "done" : "todo");
             setErr(r.ok ? null : r.error);
-          })
-        }
+          });
+        }}
       />
       )}
       <div className="min-w-0 flex-1">

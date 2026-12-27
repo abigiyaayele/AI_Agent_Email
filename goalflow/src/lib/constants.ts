@@ -234,3 +234,13 @@ export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
 /** Scopes for /api/mcp tokens. Read tools need the first; proposal tools need the second. */
 export const MCP_SCOPES = ["goalflow.read", "goalflow.propose"] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
+
+/** Emoji people can pick for a habit. */
+export const HABIT_EMOJIS = [
+  "✨", "💧", "📚", "🏃", "🧘", "💪", "🥗", "😴", "🚶", "✍️", "🎨", "🎸",
+  "🧠", "💊", "🦷", "🌱", "🧹", "💰", "📵", "🚭", "☕", "🍎", "🙏", "❤️",
+] as const;
+
+/** Colours people can pick for a habit; same names as the `pop-*` classes. */
+export const HABIT_COLORS = ["orange", "coral", "pink", "violet", "indigo", "sky", "teal", "green", "sun"] as const;
+export type HabitColor = (typeof HABIT_COLORS)[number];

@@ -12,7 +12,7 @@ import * as s from "../src/server/db/schema";
 import { getPreferences, registerUser } from "../src/server/services/account";
 import { createGoal, recordProgress } from "../src/server/services/goals";
 import { createHabit, logHabit, setCheckin } from "../src/server/services/habits";
-import { createNote, journalFor, saveNote } from "../src/server/services/notes";
+import { createNote, journalFor, saveNote, setMood } from "../src/server/services/notes";
 import { createTask, materializeRecurring, setTaskStatus } from "../src/server/services/tasks";
 import { saveManualSession } from "../src/server/services/timer";
 import { SharedGoalSettingsSchema, SharedMilestoneSchema, SharedTaskSchema, TogetherGoalSchema } from "../src/lib/validation/shared-goal";
@@ -78,12 +78,12 @@ async function main() {
   const habitStart = addDays(today, -42);
   const check = { kind: "build" as const, measure: "check" as const, target: null, unit: "", reminderTime: null };
   const habitPlan = [
-    { ...check, title: "Read for 20 minutes", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: yearGoal.id, reminderTime: "21:00", skip: (d: number) => d === -30 || d === -17 },
-    { ...check, title: "Stretch in the morning", frequency: "specific_days" as const, days: [1, 2, 3, 4, 5], times: 5, goalId: null, skip: (d: number) => d % 6 === 0 },
-    { ...check, title: "Strength workout", frequency: "weekly" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 3, goalId: fitness.id, skip: (d: number) => Math.abs(d) % 3 !== 0 },
-    { ...check, title: "Drink water", measure: "amount" as const, target: 8, unit: "glasses", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: null, reminderTime: "15:00", skip: () => false, value: (d: number) => 4 + (Math.abs(d * 7) % 6) },
-    { ...check, title: "Meditate", measure: "duration" as const, target: 15, frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: null, skip: (d: number) => d % 5 === 0, value: (d: number) => [10, 15, 20, 15][Math.abs(d) % 4]! },
-    { ...check, title: "Late-night snacks", kind: "quit" as const, frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: fitness.id, skip: (d: number) => !(d === -25 || d === -11), slip: true },
+    { ...check, emoji: "📚" as const, color: "violet" as const, title: "Read for 20 minutes", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: yearGoal.id, reminderTime: "21:00", skip: (d: number) => d === -30 || d === -17 },
+    { ...check, emoji: "🧘" as const, color: "teal" as const, title: "Stretch in the morning", frequency: "specific_days" as const, days: [1, 2, 3, 4, 5], times: 5, goalId: null, skip: (d: number) => d % 6 === 0 },
+    { ...check, emoji: "💪" as const, color: "coral" as const, title: "Strength workout", frequency: "weekly" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 3, goalId: fitness.id, skip: (d: number) => Math.abs(d) % 3 !== 0 },
+    { ...check, emoji: "💧" as const, color: "sky" as const, title: "Drink water", measure: "amount" as const, target: 8, unit: "glasses", frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: null, reminderTime: "15:00", skip: () => false, value: (d: number) => 4 + (Math.abs(d * 7) % 6) },
+    { ...check, emoji: "🧠" as const, color: "indigo" as const, title: "Meditate", measure: "duration" as const, target: 15, frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: null, skip: (d: number) => d % 5 === 0, value: (d: number) => [10, 15, 20, 15][Math.abs(d) % 4]! },
+    { ...check, emoji: "🍎" as const, color: "orange" as const, title: "Late-night snacks", kind: "quit" as const, frequency: "daily" as const, days: [1, 2, 3, 4, 5, 6, 7], times: 7, goalId: fitness.id, skip: (d: number) => !(d === -25 || d === -11), slip: true },
   ];
   for (const { skip, days, times, value, slip, ...hp } of habitPlan as ((typeof habitPlan)[number] & { value?: (d: number) => number; slip?: boolean })[]) {
     const h = await createHabit(user.id, { ...hp, description: "", daysOfWeek: days, timesPerWeek: times, startDate: habitStart });
@@ -100,6 +100,12 @@ async function main() {
   await saveNote(user.id, n.id, { title: "Reading list", body: "Atomic Habits\nThe Name of the Wind\nSapiens\nDeep Work", tags: ["reading", "ideas"], goalId: yearGoal.id, taskId: null });
   const j = await journalFor(user.id, addDays(today, -1));
   await saveNote(user.id, j.id, { title: j.title, body: "Good reading streak. Skipped the run because of rain; moved it to tomorrow.", tags: ["reflection"], goalId: null, taskId: null });
+  // A few weeks of journal moods, so the mood strip has something to show.
+  for (let d = -20; d <= -1; d++) {
+    if (d % 7 === -3) continue;
+    const entry = d === -1 ? j : await journalFor(user.id, addDays(today, d));
+    await setMood(user.id, entry.id, [4, 5, 3, 4, 2, 4, 5][Math.abs(d) % 7]!);
+  }
 
   await seedTogether(user.id, prefs, today);
 

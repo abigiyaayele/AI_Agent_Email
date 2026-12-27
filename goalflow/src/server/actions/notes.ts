@@ -6,7 +6,7 @@ import { z } from "zod";
 import { NOTE_KINDS } from "@/lib/constants";
 import { NoteCreateSchema, NoteSaveSchema } from "@/lib/validation/note";
 import { requireAuth } from "@/server/auth/session";
-import { createNote, deleteNote, NoteConflictError, NoteError, saveNote, setFavorite } from "@/server/services/notes";
+import { createNote, deleteNote, NoteConflictError, NoteError, saveNote, setFavorite, setMood } from "@/server/services/notes";
 
 const id = z.string().uuid();
 
@@ -56,4 +56,12 @@ export async function deleteNoteAction(noteId: string) {
   const { user } = await requireAuth();
   await deleteNote(user.id, id.parse(noteId));
   revalidatePath("/notes", "layout");
+}
+
+export async function setMoodAction(noteId: string, mood: number | null) {
+  const { user } = await requireAuth();
+  const value = z.number().int().min(1).max(5).nullable().parse(mood);
+  await setMood(user.id, id.parse(noteId), value);
+  revalidatePath("/notes", "layout");
+  revalidatePath("/dashboard");
 }
