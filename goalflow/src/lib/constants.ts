@@ -82,7 +82,8 @@ export const REACTION_LABEL: Record<ReactionEmoji, string> = {
 export const COMMENT_MAX = 1000;
 
 /** A milestone is a checkpoint on the way; an objective is a target for one month, optionally owned by one person. */
-export const MILESTONE_KINDS = ["milestone", "objective"] as const;
+/** "item": a named piece of a goal, such as one book of a reading goal. */
+export const MILESTONE_KINDS = ["milestone", "objective", "item"] as const;
 export type MilestoneKind = (typeof MILESTONE_KINDS)[number];
 
 /**

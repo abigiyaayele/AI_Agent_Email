@@ -255,6 +255,10 @@ export const goals = pgTable(
     visibility: text("visibility", { enum: GOAL_VISIBILITIES }).notNull().default("everyone"),
     /** Optimistic lock for settings edits by several people. */
     version: integer("version").notNull().default(1),
+    /** Goals made by the breakdown planner: their period key (e.g. "m2027-03"), "root" on the top goal. */
+    planKey: text("plan_key"),
+    /** On a planned top goal: the preferences it was built with, so it can be recalculated. */
+    planSettings: jsonb("plan_settings").$type<Record<string, unknown>>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -288,6 +292,18 @@ export const goalMilestones = pgTable(
     /** Optional amount to reach, in the goal's unit (for example 500 for "save $500 in March"). */
     targetValue: doublePrecision("target_value"),
     completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
+    /** Items ("item" kind, e.g. a book): author or other creator. */
+    creator: text("creator").notNull().default(""),
+    /** Items: total size (e.g. 320 pages), if known. */
+    size: doublePrecision("size"),
+    sizeUnit: text("size_unit").notNull().default(""),
+    /** Items: planned start (the due date is the planned finish). */
+    startDate: date("start_date"),
+    /** Items: the person chose the dates, so recalculating the plan keeps them. */
+    datesFixed: boolean("dates_fixed").notNull().default(false),
+    /** Items: amount done as the person entered it (e.g. pages read). Null: counted from finished tasks. */
+    progressValue: doublePrecision("progress_value"),
+    priority: priority("priority").notNull().default("medium"),
     createdAt: createdAt(),
   },
   (t) => [index("milestones_goal_idx").on(t.goalId), index("milestones_user_idx").on(t.userId)],
@@ -495,6 +511,10 @@ export const tasks = pgTable(
     jointMode: text("joint_mode").$type<JointMode>(),
     /** Who finished it, when that was not the owner (a joint "any" task someone else did). */
     completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
+    /** Made by the breakdown planner (recalculating may replace it while it's untouched). */
+    planGenerated: boolean("plan_generated").notNull().default(false),
+    /** Planned amount of work in the plan's size unit, e.g. 12 pages. */
+    planAmount: doublePrecision("plan_amount"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

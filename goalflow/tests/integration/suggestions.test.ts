@@ -98,7 +98,7 @@ describe("suggestions", () => {
     const u = await makeUser();
     const sug = await draftFor(u.id);
     const stored = goalPlanPayload((await getSuggestion(u.id, sug.id))!);
-    const broken = { ...stored.plan, goals: stored.plan.goals.map((g) => ({ ...g, include: g.level !== "half" })) };
+    const broken = { ...stored.plan, goals: stored.plan.goals.map((g) => ({ ...g, include: g.level !== "quarter" })) };
     await expect(acceptSuggestion(u.id, sug.id, "UTC", broken)).rejects.toBeInstanceOf(GoalError);
     expect((await getSuggestion(u.id, sug.id))!.status).toBe("pending");
     expect(await goalsOf(u.id)).toHaveLength(0);

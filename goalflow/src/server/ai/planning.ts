@@ -56,7 +56,7 @@ export async function refinePlanWithAi(
     availability: {
       workingDays: prefs.workingDays,
       hoursPerDay: prefs.availableHoursPerDay,
-      sessionsPerWeek: input.sessionsPerWeek,
+      preferredDays: input.activeDays.length ? input.activeDays : prefs.workingDays,
       sessionMinutes: input.sessionMinutes,
     },
     today,
@@ -65,7 +65,7 @@ export async function refinePlanWithAi(
     instructions: [
       "Propose 3-6 measurable milestones for the yearly goal with weights summing to about 100 (keep any userMilestones).",
       "For each draft goal key, propose a clearer title that states the concrete target for that period. Use only keys provided.",
-      `Propose up to ${Math.min(14, Math.max(1, input.sessionsPerWeek))} specific daily actions for firstWeekWindow, dated within it, each ${input.sessionMinutes} minutes or less.`,
+      `Propose up to ${Math.min(14, Math.max(1, (input.activeDays.length || prefs.workingDays.length)))} specific daily actions for firstWeekWindow, dated within it, ${input.sessionMinutes ? `each ${input.sessionMinutes} minutes or less` : "each a realistic length"}.`,
       "Add short notes about risks or workload concerns (max 4).",
     ],
   });
@@ -104,12 +104,21 @@ export async function refinePlanWithAi(
             date: t.date,
             estimatedMinutes: Math.round(t.estimatedMinutes),
             priority: t.priority,
+            amount: null,
+            itemKey: null,
           }))
       : base.tasks;
   const notes = out.notes.slice(0, 4).map((n) => n.slice(0, 300));
   if (dropped.length) notes.push(`${dropped.length} suggested task(s) were dropped because their dates or durations were invalid.`);
   return {
-    plan: { ...base, goals, milestones: milestones.length ? milestones : base.milestones, tasks: tasks.length ? tasks : base.tasks },
+    plan: {
+      ...base,
+      goals,
+      milestones: milestones.length ? milestones : base.milestones,
+      // Page-by-page tasks for named items are exact, so they stay. Otherwise the AI's tasks
+      // replace the first week's; later weeks keep the planner's tasks.
+      tasks: tasks.length && !base.tasks.some((t) => t.amount !== null || t.itemKey) ? [...tasks, ...base.tasks.filter((t) => t.goalKey !== weekGoal?.key)] : base.tasks,
+    },
     source: "ai",
     notes,
   };

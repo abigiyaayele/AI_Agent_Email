@@ -19,6 +19,9 @@ import { getGoalDetail } from "@/server/services/goals";
 import { listNotes, snippet } from "@/server/services/notes";
 import { LinkedNotes } from "@/components/notes/linked-notes";
 import { descendantIds } from "@/lib/domain/hierarchy";
+import { PlanItems, RecalculatePlan } from "@/components/goals/plan-panel";
+import { PlanPreferencesSchema } from "@/lib/validation/goal";
+import { todayIn } from "@/lib/domain/periods";
 
 export const metadata = { title: "Goal" };
 
@@ -38,6 +41,14 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
   const excluded = [...descendantIds(d.allGoals, g.id)];
   const openTasks = d.tasks.filter((t) => t.status !== "done");
   const doneTasks = d.tasks.filter((t) => t.status === "done");
+  const today = todayIn(tz);
+  const planRoot = d.planRoot;
+  const planSettings = planRoot ? PlanPreferencesSchema.safeParse(planRoot.planSettings ?? {}) : null;
+  const reading = /\b(books?|pages?|chapters?|read|reading)\b/i.test(`${planRoot?.unit ?? g.unit} ${planRoot?.title ?? g.title}`);
+  const sizeWord = (planSettings?.success && planSettings.data.sizeUnit) || (reading ? "pages" : "units");
+  const itemWord = reading ? "book" : (planRoot?.unit ?? g.unit).replace(/s$/i, "") || "item";
+  const showItems = Boolean(planRoot) || d.items.length > 0;
+  const cumulativeChild = g.planKey && g.planKey !== "root" && g.metricType === "numeric";
 
   return (
     <div className="space-y-5">
@@ -115,6 +126,12 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
           ) : null}
           {g.metricType === "numeric" ? (
             <ActionForm action={recordProgressAction.bind(null, g.id)} resetOnSuccess className="mt-4 flex flex-wrap items-end gap-2 border-t border-border pt-4">
+              {cumulativeChild ? (
+                <p className="w-full text-xs text-muted">
+                  This counts all {g.unit} since the goal started (like the yearly goal). Recording a value here updates the yearly goal and every period below it.
+                  {d.items.length ? ` Marking a ${itemWord} finished does this for you.` : ""}
+                </p>
+              ) : null}
               <Field label={`Current value${g.unit ? ` (${g.unit})` : ""}`} htmlFor="value">
                 <Input id="value" name="value" type="number" step="any" defaultValue={g.currentValue} className="w-36" />
                 <FieldError name="value" />
@@ -158,6 +175,49 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
           </p>
         </Card>
       </div>
+
+      {showItems && planRoot ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card>
+            <CardHeader
+              title={reading ? "Books" : `${itemWord.charAt(0).toUpperCase()}${itemWord.slice(1)}s`}
+              subtitle={planRoot.id === g.id ? `Part of "${g.title}"` : `From "${planRoot.title}"`}
+            />
+            <PlanItems
+              goalId={planRoot.id}
+              items={d.items.map((m) => ({
+                id: m.id,
+                title: m.title,
+                creator: m.creator,
+                size: m.size,
+                sizeUnit: m.sizeUnit,
+                startDate: m.startDate,
+                dueDate: m.dueDate,
+                priority: m.priority,
+                done: m.done,
+                doneSource: m.doneSource,
+                finished: m.finished,
+                datesFixed: m.datesFixed,
+              }))}
+              words={{ item: itemWord, size: sizeWord, creator: reading ? "Author" : "By / with" }}
+              canAdd={planRoot.id === g.id && d.items.length < Math.max(0, (planRoot.targetValue ?? 0) - planRoot.startValue)}
+              today={today}
+            />
+          </Card>
+          {planRoot.id === g.id && planSettings?.success ? (
+            <Card>
+              <CardHeader title="Recalculate the plan" subtitle="When you fall behind or your preferences change" />
+              <RecalculatePlan
+                goalId={g.id}
+                settings={planSettings.data}
+                workingDays={prefs.workingDays}
+                words={{ size: sizeWord, minutes: reading ? "Reading time per day" : "Time per day" }}
+                behind={g.pace === "behind" || g.pace === "at_risk"}
+              />
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>

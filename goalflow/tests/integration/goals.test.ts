@@ -129,7 +129,8 @@ describe("goal hierarchy", () => {
     expect(res.tasks).toBe(draft.tasks.length);
     const detail = await getGoalDetail(u.id, res.rootId, prefs);
     expect(detail!.milestones).toHaveLength(1);
-    expect(detail!.children).toHaveLength(2);
+    // Calendar quarters sit directly under the year unless six-month goals are asked for.
+    expect(detail!.children).toHaveLength(4);
 
     // A plan whose included child points at an excluded parent is rejected before writing.
     await expect(
@@ -138,7 +139,7 @@ describe("goal hierarchy", () => {
         {
           category: "fitness",
           description: "",
-          goals: draft.goals.map((g) => ({ ...g, include: g.level !== "half" })),
+          goals: draft.goals.map((g) => ({ ...g, include: g.level !== "quarter" })),
           milestones: [],
           tasks: [],
         },
