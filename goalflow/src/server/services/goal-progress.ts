@@ -36,7 +36,7 @@ export type MilestoneItem = {
 export async function getMilestonesView(viewerId: string, goalId: string, opts: { today: string; tz: string }) {
   const { goal, role } = await requireGoalAccess(db(), viewerId, goalId, "view");
   const [rows, people, taskCounts, snaps] = await Promise.all([
-    db().select().from(s.goalMilestones).where(eq(s.goalMilestones.goalId, goalId)).orderBy(asc(s.goalMilestones.sortOrder), asc(s.goalMilestones.createdAt)),
+    db().select().from(s.goalMilestones).where(and(eq(s.goalMilestones.goalId, goalId), ne(s.goalMilestones.kind, "item"))).orderBy(asc(s.goalMilestones.sortOrder), asc(s.goalMilestones.createdAt)),
     db()
       .select({ id: s.users.id, name: s.users.name, email: s.users.email, status: s.goalParticipants.status })
       .from(s.goalParticipants)
@@ -66,7 +66,7 @@ export async function getMilestonesView(viewerId: string, goalId: string, opts: 
     const c = taskCounts.find((t) => t.milestoneId === m.id);
     return {
       id: m.id,
-      kind: m.kind,
+      kind: m.kind as Exclude<typeof m.kind, "item">,
       title: m.title,
       dueDate: m.dueDate,
       periodStart: m.periodStart,

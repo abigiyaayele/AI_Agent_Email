@@ -35,16 +35,31 @@ export const GoalPlanPayloadSchema = z.object({
     })
     .nullable(),
   notes: z.array(z.string()).default([]),
+  /** What to do each year, quarter, month, week and day, in words. */
+  summary: z.array(z.object({ level: z.string(), text: z.string() })).default([]),
+  warnings: z.array(z.string()).default([]),
 });
 export type GoalPlanPayload = z.infer<typeof GoalPlanPayloadSchema>;
 
 /** Turns a drafted breakdown into an apply-ready plan with every item included. */
-export function draftToApplyPlan(draft: DraftPlan, category: ApplyPlan["category"], description: string): ApplyPlan {
+export function draftToApplyPlan(draft: DraftPlan, category: ApplyPlan["category"], description: string, settings: ApplyPlan["settings"] = null): ApplyPlan {
   return {
     category,
     description,
     goals: draft.goals.map((g) => ({ ...g, include: true })),
-    milestones: draft.milestones,
+    milestones: draft.milestones.map(({ title, weight }) => ({ title, weight })),
+    items: draft.items.map((i) => ({
+      key: i.key,
+      title: i.title,
+      creator: i.creator,
+      size: i.size,
+      sizeUnit: i.sizeUnit,
+      startDate: i.startDate,
+      dueDate: i.dueDate,
+      fixedDates: i.fixedDates,
+      priority: i.priority,
+    })),
+    settings,
     tasks: draft.tasks.map((t) => ({ ...t, include: true })),
   };
 }
@@ -111,7 +126,7 @@ export type HabitCheckinPayload = z.infer<typeof HabitCheckinPayloadSchema>;
 
 type Source = "rules" | "ai";
 type NewSuggestion =
-  | { kind: "goal_plan"; title: string; payload: GoalPlanPayload; source: Source }
+  | { kind: "goal_plan"; title: string; payload: z.input<typeof GoalPlanPayloadSchema>; source: Source }
   | { kind: "tasks"; title: string; payload: TasksPayload; source: Source }
   | { kind: "day_plan" | "reschedule"; title: string; payload: SchedulePayload; source: Source }
   | { kind: "habit_checkin"; title: string; payload: HabitCheckinPayload; source: Source };

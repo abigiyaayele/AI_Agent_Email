@@ -6,11 +6,12 @@ import { availableWorkingDays, expectedPct, forecastCompletion, paceStatus, requ
 import { todayIn } from "@/lib/domain/periods";
 import { computeTreeProgress, type ProgressResult } from "@/lib/domain/progress";
 import { goalRemainingHours, historicalFactor } from "@/lib/domain/estimation";
-import type { ApplyPlan, GoalInput, MilestoneSchema } from "@/lib/validation/goal";
+import { ApplyPlanSchema, type ApplyPlan, type GoalInput, type MilestoneSchema } from "@/lib/validation/goal";
 import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { localToInstant } from "@/lib/domain/periods";
 import { audit } from "./audit";
+import { listItems } from "./plan";
 
 export class GoalError extends Error {
   constructor(
@@ -187,15 +188,40 @@ export async function recordProgress(userId: string, id: string, value: number, 
       .returning();
     if (!g) throw new GoalError("Goal not found.");
     await snapshotGoal(tx, userId, id, "manual", note || null);
-    // Cumulative sub-targets (same unit, measured) share the parent's measured value.
     const all = await tx.select().from(s.goals).where(eq(s.goals.userId, userId));
-    const below = [...descendantIds(all, id)].filter((d) => d !== id);
-    const linked = all.filter((x) => below.includes(x.id) && x.metricType === "numeric" && x.unit === g.unit && x.unit !== "");
-    if (linked.length) {
-      await tx.update(s.goals).set({ currentValue: value }).where(inArray(s.goals.id, linked.map((x) => x.id)));
+    const top = cumulativeTop(all, g);
+    if (top.id !== id) {
+      await tx.update(s.goals).set({ currentValue: value }).where(eq(s.goals.id, top.id));
+      await snapshotGoal(tx, userId, top.id, "manual", note || `Recorded on "${g.title}"`);
     }
+    await shareCumulativeValue(tx, all, top, value, id);
     return g;
   });
+}
+
+/**
+ * Planned year, quarter and month goals all count the same thing from the same start (e.g. books
+ * read since 1 January), so a value recorded on one of them belongs to all of them. This finds the
+ * top of that chain: the goal itself, or its planned ancestors that measure the same unit.
+ */
+export function cumulativeTop<G extends Pick<s.Goal, "id" | "parentId" | "planKey" | "metricType" | "unit">>(all: G[], g: G): G {
+  const byId = new Map(all.map((x) => [x.id, x]));
+  let top = g;
+  for (let guard = 0; top.planKey && top.parentId && guard < 10; guard++) {
+    const p = byId.get(top.parentId);
+    if (!p || !p.planKey || p.metricType !== "numeric" || p.unit !== g.unit) break;
+    top = p;
+  }
+  return top;
+}
+
+/** Cumulative sub-targets (same unit, measured) below `top` share its measured value. */
+export async function shareCumulativeValue(ex: Executor, all: s.Goal[], top: Pick<s.Goal, "id" | "unit">, value: number, skipId?: string) {
+  const below = descendantIds(all, top.id);
+  const linked = all.filter((x) => x.id !== top.id && x.id !== skipId && below.has(x.id) && x.metricType === "numeric" && x.unit === top.unit && x.unit !== "");
+  if (linked.length) {
+    await ex.update(s.goals).set({ currentValue: value }).where(inArray(s.goals.id, linked.map((x) => x.id)));
+  }
 }
 
 /** Store a progress point for a goal using the current computed progress. */
@@ -254,7 +280,7 @@ export async function getGoalDetail(userId: string, id: string, prefs: s.Prefere
     if (ancestors.length > 10) break;
   }
   const children = forest.goals.filter((g) => g.parentId === id);
-  const milestones = forest.milestones.filter((m) => m.goalId === id);
+  const milestones = forest.milestones.filter((m) => m.goalId === id && m.kind !== "item");
   const subtree = descendantIds(forest.goals, id);
   const [tasks, snapshots, doneHistory] = await Promise.all([
     db()
@@ -297,11 +323,16 @@ export async function getGoalDetail(userId: string, id: string, prefs: s.Prefere
           goal.direction,
         )
       : null;
+  // Planned goals: the items (books) and the yearly goal's plan, so any level can show them.
+  const planRoot = goal.planKey === "root" ? goal : goal.planKey ? ancestors.find((a) => a.planKey === "root") ?? null : null;
+  const items = planRoot ? await listItems(userId, planRoot.id) : [];
   return {
     goal,
     ancestors,
     children,
     milestones,
+    planRoot,
+    items,
     tasks,
     snapshots,
     allGoals: forest.goals,
@@ -321,7 +352,8 @@ export async function getGoalDetail(userId: string, id: string, prefs: s.Prefere
 // ---- apply an approved breakdown plan
 
 /** Creates the approved plan. Pass `ex` to run inside a caller's transaction. */
-export async function applyPlan(userId: string, plan: ApplyPlan, tz: string, ex?: Executor) {
+export async function applyPlan(userId: string, input: z.input<typeof ApplyPlanSchema>, tz: string, ex?: Executor) {
+  const plan: ApplyPlan = ApplyPlanSchema.parse(input);
   const included = plan.goals.filter((g) => g.include);
   const keys = new Set(included.map((g) => g.key));
   const root = included.find((g) => g.parentKey === null);
@@ -344,6 +376,7 @@ export async function applyPlan(userId: string, plan: ApplyPlan, tz: string, ex?
         const issues = validateParent({ level: g.level, startDate: g.startDate, targetDate: g.targetDate }, { id: parentId, ...parent }, []);
         if (issues.length) throw new GoalError(`"${g.title}": ${issues[0]!.message}`);
       }
+      const isRoot = g.key === root.key;
       const [row] = await tx
         .insert(s.goals)
         .values({
@@ -351,21 +384,24 @@ export async function applyPlan(userId: string, plan: ApplyPlan, tz: string, ex?
           parentId,
           level: g.level,
           title: g.title,
-          description: g.key === root.key ? plan.description : "",
+          description: isRoot ? plan.description : g.description,
           category: plan.category,
           startDate: g.startDate,
           targetDate: g.targetDate,
-          // Every level tracks the same measured value against its own cumulative target, so a
-          // recorded value on the yearly goal flows down (see recordProgress).
-          metricType: "numeric",
+          // Year, quarter and month goals track the same cumulative count against their own target,
+          // so a value recorded on any of them flows to the others (see recordProgress). Weekly goals
+          // follow their daily tasks.
+          metricType: g.metricType,
           unit: g.unit,
           direction: g.direction,
           startValue: g.startValue,
           targetValue: g.targetValue,
-          currentValue: g.startValue,
-          estimatedHours: g.estimatedHours,
-          priority: g.key === root.key ? "high" : "medium",
+          currentValue: g.metricType === "numeric" ? g.startValue : 0,
+          estimatedHours: g.estimatedHours || null,
+          priority: isRoot ? "high" : "medium",
           sortOrder: sorted.indexOf(g),
+          planKey: isRoot ? "root" : g.key,
+          planSettings: isRoot ? (plan.settings ?? {}) : null,
         })
         .returning({ id: s.goals.id });
       idByKey.set(g.key, row!.id);
@@ -374,16 +410,40 @@ export async function applyPlan(userId: string, plan: ApplyPlan, tz: string, ex?
     for (const [i, m] of plan.milestones.entries()) {
       await tx.insert(s.goalMilestones).values({ userId, goalId: rootId, title: m.title, weight: m.weight, sortOrder: i });
     }
+    const itemIdByKey = new Map<string, string>();
+    for (const [i, it] of plan.items.entries()) {
+      const [row] = await tx
+        .insert(s.goalMilestones)
+        .values({
+          userId,
+          goalId: rootId,
+          kind: "item",
+          title: it.title,
+          creator: it.creator,
+          size: it.size,
+          sizeUnit: it.sizeUnit,
+          startDate: it.startDate,
+          dueDate: it.dueDate,
+          datesFixed: it.fixedDates,
+          priority: it.priority,
+          sortOrder: i,
+        })
+        .returning({ id: s.goalMilestones.id });
+      itemIdByKey.set(it.key, row!.id);
+    }
     let created = 0;
     for (const t of plan.tasks.filter((x) => x.include)) {
       const goalId = idByKey.get(t.goalKey) ?? rootId;
       await tx.insert(s.tasks).values({
         userId,
         goalId,
+        milestoneId: t.itemKey ? (itemIdByKey.get(t.itemKey) ?? null) : null,
         title: t.title,
         priority: t.priority,
         estimatedMinutes: t.estimatedMinutes,
         dueAt: localToInstant(t.date, "23:59", tz),
+        planGenerated: true,
+        planAmount: t.amount,
       });
       created++;
     }

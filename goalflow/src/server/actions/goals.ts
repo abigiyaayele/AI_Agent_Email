@@ -7,7 +7,19 @@ import { GOAL_STATUSES } from "@/lib/constants";
 import { generateBreakdown, type DraftPlan } from "@/lib/domain/breakdown";
 import { todayIn } from "@/lib/domain/periods";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
-import { ApplyPlanSchema, BreakdownSchema, GoalSchema, MilestoneSchema, ProgressUpdateSchema, type ApplyPlan } from "@/lib/validation/goal";
+import {
+  ApplyPlanSchema,
+  BreakdownSchema,
+  GoalSchema,
+  ItemProgressSchema,
+  ItemSchema,
+  MilestoneSchema,
+  PlanPreferencesSchema,
+  ProgressUpdateSchema,
+  type ApplyPlan,
+  type PlanPreferences,
+} from "@/lib/validation/goal";
+import { addItem, deleteItem, recalculatePlan, setItemFinished, setItemProgress, updateItem, type RecalcResult } from "@/server/services/plan";
 import { requireAuth } from "@/server/auth/session";
 import { refinePlanWithAi } from "@/server/ai/planning";
 import { acceptSuggestion, createSuggestion, dismissSuggestion, draftToApplyPlan, SuggestionError } from "@/server/services/suggestions";
@@ -121,16 +133,35 @@ export async function draftPlanAction(input: unknown, replacesSuggestionId?: str
   const parsed = BreakdownSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
   const today = todayIn(prefs.timezone);
-  const base = generateBreakdown({ ...parsed.data, outcome: parsed.data.outcome }, prefs, today);
-  const drafted: { plan: DraftPlan; source: "rules" | "ai"; notes: string[] } = parsed.data.useAi
-    ? await refinePlanWithAi(parsed.data, base, prefs, today)
+  const d = parsed.data;
+  const outcome = d.outcome || d.title;
+  const base = generateBreakdown({ ...d, outcome, activeDays: d.activeDays.length ? d.activeDays : null }, prefs, today);
+  const drafted: { plan: DraftPlan; source: "rules" | "ai"; notes: string[] } = d.useAi
+    ? await refinePlanWithAi({ ...d, outcome }, base, prefs, today)
     : { plan: base, source: "rules", notes: [] };
-  const description = [parsed.data.outcome, parsed.data.description].filter(Boolean).join("\n\n");
+  const description = [d.outcome, d.description].filter(Boolean).join("\n\n");
+  const settings: PlanPreferences = {
+    sizeUnit: d.sizeUnit,
+    sessionMinutes: d.sessionMinutes,
+    activeDays: d.activeDays,
+    finishBy: d.finishBy,
+    sizePerDay: d.sizePerDay,
+    weeksForMonths: d.weeksForMonths,
+    includeHalves: d.includeHalves,
+    dailyAction: d.dailyAction,
+    estimatedHours: d.estimatedHours,
+  };
   const suggestion = await createSuggestion(user.id, {
     kind: "goal_plan",
-    title: parsed.data.title,
+    title: d.title,
     source: drafted.source,
-    payload: { plan: draftToApplyPlan(drafted.plan, parsed.data.category, description), workload: drafted.plan.workload, notes: drafted.notes },
+    payload: {
+      plan: draftToApplyPlan(drafted.plan, d.category, description, settings),
+      workload: drafted.plan.workload,
+      notes: drafted.notes,
+      summary: drafted.plan.summary,
+      warnings: drafted.plan.warnings,
+    },
   });
   // Regenerating in the wizard replaces the earlier draft instead of piling up pending ones.
   if (replacesSuggestionId && id.safeParse(replacesSuggestionId).success) {
@@ -156,5 +187,72 @@ export async function applyPlanAction(suggestionId: string, plan: ApplyPlan): Pr
     return { ok: true, data: { rootId: res.rootId }, message: `Created ${res.goals} goals and ${res.tasks} tasks.` };
   } catch (err) {
     return goalError(err) as ActionResult<{ rootId: string }>;
+  }
+}
+
+// ---- items (e.g. the books of a reading goal)
+
+export async function addItemAction(goalId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = ItemSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await addItem(user.id, id.parse(goalId), parsed.data);
+  } catch (err) {
+    return goalError(err);
+  }
+  revalidatePath("/goals", "layout");
+  return { ok: true, message: "Added." };
+}
+
+export async function updateItemAction(itemId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = ItemSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await updateItem(user.id, id.parse(itemId), parsed.data);
+  } catch (err) {
+    return goalError(err);
+  }
+  revalidatePath("/goals", "layout");
+  return { ok: true, message: "Saved." };
+}
+
+export async function setItemProgressAction(itemId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = ItemProgressSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Enter 0 or more.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    await setItemProgress(user.id, id.parse(itemId), parsed.data.progress);
+  } catch (err) {
+    return goalError(err);
+  }
+  revalidatePath("/goals", "layout");
+  return { ok: true, message: "Saved." };
+}
+
+export async function setItemFinishedAction(itemId: string, finished: boolean) {
+  const { user } = await requireAuth();
+  await setItemFinished(user.id, id.parse(itemId), z.boolean().parse(finished));
+  revalidatePath("/goals", "layout");
+}
+
+export async function deleteItemAction(itemId: string) {
+  const { user } = await requireAuth();
+  await deleteItem(user.id, id.parse(itemId));
+  revalidatePath("/goals", "layout");
+}
+
+/** Preview (dryRun) or apply a recalculation of a planned goal from today. */
+export async function recalculatePlanAction(goalId: string, changes: unknown, dryRun: boolean): Promise<ActionResult<RecalcResult>> {
+  const { user, prefs } = await requireAuth();
+  const parsed = PlanPreferencesSchema.partial().safeParse(changes ?? {});
+  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
+  try {
+    const res = await recalculatePlan(user.id, id.parse(goalId), prefs, todayIn(prefs.timezone), parsed.data, { dryRun: Boolean(dryRun) });
+    if (!dryRun) revalidatePath("/goals", "layout");
+    return { ok: true, data: res, message: dryRun ? undefined : "Plan recalculated." };
+  } catch (err) {
+    return goalError(err) as ActionResult<RecalcResult>;
   }
 }

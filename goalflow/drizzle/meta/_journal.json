@@ -106,6 +106,13 @@
       "when": 1798399913493,
       "tag": "0016_happy_place",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798402947681,
+      "tag": "0017_smart_breakdown",
+      "breakpoints": true
     }
   ]
 }

@@ -18,7 +18,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     if (row && row.status === "pending" && row.kind === "goal_plan") {
       try {
         const p = goalPlanPayload(row);
-        resume = { suggestionId: row.id, title: row.title, source: row.source, plan: p.plan, workload: p.workload, notes: p.notes };
+        resume = { suggestionId: row.id, title: row.title, source: row.source, plan: p.plan, workload: p.workload, notes: p.notes, summary: p.summary, warnings: p.warnings };
       } catch {
         resume = undefined;
       }
@@ -28,9 +28,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     <div className="space-y-5">
       <PageHeader
         title="Plan a yearly goal"
-        subtitle="Define the outcome, make it measurable, then review a proposed breakdown before anything is saved."
+        subtitle="Define the outcome, make it measurable, add any details you know, then review a proposed yearly, quarterly, monthly, weekly and daily breakdown before anything is saved."
       />
-      <PlanWizard key={resume?.suggestionId ?? "new"} today={today} yearEnd={yearEnd} aiEnabled={features().ai} resume={resume} />
+      <PlanWizard key={resume?.suggestionId ?? "new"} today={today} yearEnd={yearEnd} aiEnabled={features().ai} resume={resume} workingDays={prefs.workingDays} />
     </div>
   );
 }

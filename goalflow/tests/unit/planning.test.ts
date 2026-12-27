@@ -95,7 +95,7 @@ describe("scheduling", () => {
 });
 
 describe("breakdown", () => {
-  it("generates a reviewable plan with cumulative targets and capped tasks", () => {
+  it("generates a reviewable plan with cumulative targets and a month of daily tasks", () => {
     const plan = generateBreakdown(
       {
         title: "Read 24 books",
@@ -113,6 +113,7 @@ describe("breakdown", () => {
         sessionMinutes: 45,
         dailyAction: "Read 30 pages",
         weeksForMonths: 1,
+        includeHalves: true,
       },
       { workingDays: [1, 2, 3, 4, 5], availableHoursPerDay: 2, maxDailyHours: 8 },
       "2026-01-01",
@@ -122,8 +123,8 @@ describe("breakdown", () => {
     expect(levels.week).toBeLessThanOrEqual(6);
     const june = plan.goals.find((g) => g.level === "month" && g.startDate === "2026-06-01")!;
     expect(june.targetValue).toBeCloseTo(12, 0);
-    expect(plan.tasks.length).toBeLessThanOrEqual(14);
-    expect(plan.tasks.length).toBeGreaterThan(0);
+    // One task per working day of the first month (January 2026 has 22 weekdays).
+    expect(plan.tasks.length).toBe(22);
   });
 });
 

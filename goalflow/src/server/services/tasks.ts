@@ -227,6 +227,8 @@ export async function updateTask(userId: string, prefs: Prefs, id: string, input
         remainingMinutes: input.remainingMinutes,
         allowOverlap: input.allowOverlap,
         recurringRuleId: ruleId,
+        // Edited by the person: recalculating a plan no longer replaces it.
+        planGenerated: false,
         ...sched,
         ...status,
       })
