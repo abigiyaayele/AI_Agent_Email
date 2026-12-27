@@ -1,15 +1,18 @@
 import { addDays, formatDate } from "@/lib/domain/periods";
 import { consistency, isScheduledOn, weekStart, type HabitRule } from "@/lib/domain/habits";
 import { cn } from "@/components/ui";
+import type { HabitColor } from "@/lib/constants";
 import type { Habit } from "@/server/db/schema";
 import type { HabitFormValues, HabitLogInfo } from "./habit-client";
 
 /** The fields the logging controls need. */
-export const logInfo = (h: Habit): HabitLogInfo => ({ habitId: h.id, title: h.title, kind: h.kind, measure: h.measure, target: h.target, unit: h.unit });
+export const logInfo = (h: Habit): HabitLogInfo => ({ habitId: h.id, title: h.title, kind: h.kind, measure: h.measure, target: h.target, unit: h.unit, color: h.color });
 
 /** The edit form's starting values. */
 export const formValues = (h: Habit): HabitFormValues => ({
   title: h.title,
+  emoji: h.emoji,
+  color: h.color,
   description: h.description,
   kind: h.kind,
   measure: h.measure,
@@ -79,5 +82,21 @@ export function YearHeatmap({ rule, done, today, weekStartsOn = 1, quit = false 
         <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-ok" /> {yes} · {count} {quit ? "clean days" : "check-ins"} in the last 12 months
       </p>
     </div>
+  );
+}
+
+/** The habit's emoji on a soft tile of its colour. */
+export function HabitBadge({ emoji, color, size = "md" }: { emoji: string; color: HabitColor; size?: "sm" | "md" | "lg" }) {
+  return (
+    <span
+      className={cn(
+        "goal-tint inline-flex shrink-0 items-center justify-center rounded-xl",
+        `pop-${color}`,
+        size === "sm" ? "size-7 text-base" : size === "lg" ? "size-12 text-2xl" : "size-10 text-xl",
+      )}
+      aria-hidden
+    >
+      {emoji}
+    </span>
   );
 }

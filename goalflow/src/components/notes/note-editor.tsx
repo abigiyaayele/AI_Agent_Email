@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Star, Trash2 } from "lucide-react";
+import { Lightbulb, Star, Trash2 } from "lucide-react";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ConfirmButton } from "@/components/ui/dialog";
 import { deleteNoteAction, favoriteNoteAction, saveNoteAction } from "@/server/actions/notes";
@@ -43,6 +43,7 @@ export function NoteEditor({
   goals,
   tasks,
   journal,
+  prompts = [],
 }: {
   id: string;
   initial: Draft;
@@ -51,6 +52,8 @@ export function NoteEditor({
   goals: { id: string; title: string }[];
   tasks: { id: string; title: string }[];
   journal?: boolean;
+  /** Journal prompts shown as chips; a tap adds the prompt to the entry. */
+  prompts?: readonly string[];
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial);
@@ -62,6 +65,7 @@ export function NoteEditor({
   const saved = useRef(JSON.stringify(initial));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const local = readDraft(id);
@@ -218,7 +222,35 @@ export function NoteEditor({
           <Star size={18} className={cn(fav && "fill-warn text-warn")} />
         </Button>
       </div>
+      {prompts.length ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-sm">
+          <span className="inline-flex items-center gap-1 text-muted">
+            <Lightbulb size={14} className="text-[var(--pop-sun)]" aria-hidden /> Need a nudge?
+          </span>
+          {prompts.map((p, i) => (
+            <button
+              key={p}
+              type="button"
+              className={cn("goal-tint goal-ink rounded-full px-2.5 py-1 text-xs font-medium transition-transform hover:-translate-y-0.5", ["pop-pink", "pop-violet", "pop-sky"][i % 3])}
+              onClick={() => {
+                const body = draft.body.trimEnd();
+                update({ body: `${body}${body ? "\n\n" : ""}${p}\n` });
+                requestAnimationFrame(() => {
+                  const el = bodyRef.current;
+                  if (el) {
+                    el.focus();
+                    el.setSelectionRange(el.value.length, el.value.length);
+                  }
+                });
+              }}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <Textarea
+        ref={bodyRef}
         value={draft.body}
         onChange={(e) => update({ body: e.target.value })}
         rows={16}

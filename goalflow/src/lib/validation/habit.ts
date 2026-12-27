@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HABIT_FREQUENCIES, HABIT_KINDS, HABIT_MEASURES } from "@/lib/constants";
+import { HABIT_COLORS, HABIT_EMOJIS, HABIT_FREQUENCIES, HABIT_KINDS, HABIT_MEASURES } from "@/lib/constants";
 import { hhmm, isoDate, optionalNumber, optionalUuid, trimmed } from "./common";
 
 export const MAX_HABIT_VALUE = 100_000;
@@ -9,6 +9,8 @@ export const HabitSchema = z
     title: trimmed(200).min(1, "Give the habit a name"),
     description: trimmed(2000).default(""),
     kind: z.enum(HABIT_KINDS).default("build"),
+    emoji: z.enum(HABIT_EMOJIS).default("✨"),
+    color: z.enum(HABIT_COLORS).default("orange"),
     measure: z.enum(HABIT_MEASURES).default("check"),
     target: optionalNumber,
     unit: trimmed(30).default(""),

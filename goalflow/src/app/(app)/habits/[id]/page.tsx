@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { DayCell, EditHabitButton, HabitActions, HabitLogControl } from "@/components/habits/habit-client";
-import { formValues, logInfo, weeklyConsistency, YearHeatmap } from "@/components/habits/habit-bits";
+import { formValues, logInfo, weeklyConsistency, YearHeatmap, HabitBadge } from "@/components/habits/habit-bits";
 import { ConsistencyChart } from "@/components/progress/charts";
 import { Badge, Card, CardHeader, PageHeader, Stat, buttonClass } from "@/components/ui";
 import { badDayState, consistency, dayState, describeSchedule, describeTarget, formatHabitValue, formatProgress, monthGrid, streaks, weekProgress, weeklyTarget } from "@/lib/domain/habits";
@@ -52,7 +52,12 @@ export default async function HabitPage({ params, searchParams }: { params: Prom
   return (
     <div className="space-y-5">
       <PageHeader
-        title={habit.title}
+        title={
+          <span className="flex items-center gap-3">
+            <HabitBadge size="lg" emoji={habit.emoji} color={habit.color} />
+            {habit.title}
+          </span>
+        }
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Link href={habit.archivedAt ? "/habits?archived=1" : "/habits"} className="hover:underline">

@@ -6,7 +6,10 @@ import { formatInstant, todayIn } from "@/lib/domain/periods";
 import { titleCase } from "@/lib/format";
 import { createNoteAction } from "@/server/actions/notes";
 import { requireAuth } from "@/server/auth/session";
-import { listNotes, listTags, snippet } from "@/server/services/notes";
+import { listNotes, listTags, moodsBetween, snippet } from "@/server/services/notes";
+import { MoodStrip } from "@/components/notes/mood";
+import { moodOf } from "@/lib/cheer";
+import { addDays, formatDate } from "@/lib/domain/periods";
 
 export const metadata = { title: "Notes & Journal" };
 
@@ -18,10 +21,16 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const kind = (NOTE_KINDS as readonly string[]).includes(sp.kind ?? "") ? (sp.kind as NoteKind) : undefined;
   const q = sp.q?.trim().slice(0, 200) || undefined;
-  const [notes, tags] = await Promise.all([
+  const today = todayIn(tz);
+  const from = addDays(today, -27);
+  const [notes, tags, moods] = await Promise.all([
     listNotes(user.id, { q, kind, tag: sp.tag || undefined, favorite: sp.fav === "1" }),
     listTags(user.id),
+    moodsBetween(user.id, from, today),
   ]);
+  const moodDays = Array.from({ length: 28 }, (_, i) => addDays(from, i)).map((date) => ({ date, label: formatDate(date, "EEE d LLL") }));
+  const logged = [...moods.values()];
+  const avg = logged.length ? logged.reduce((a, b) => a + b, 0) / logged.length : null;
   const link = (patch: Partial<SP>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries({ ...sp, ...patch })) if (v) p.set(k, v);
@@ -46,6 +55,17 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
           </>
         }
       />
+      <Card className="hero-wash">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">Mood, last 4 weeks</h2>
+            <p className="text-sm text-muted">
+              {logged.length ? `${logged.length} day${logged.length === 1 ? "" : "s"} logged · mostly ${moodOf(Math.round(avg!))?.emoji} ${moodOf(Math.round(avg!))?.label.toLowerCase()}` : "Open today's journal and tap a face to start."}
+            </p>
+          </div>
+          <MoodStrip days={moodDays} moods={Object.fromEntries(moods)} />
+        </div>
+      </Card>
       <Card>
         <form className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]" role="search">
           {sp.tag ? <input type="hidden" name="tag" value={sp.tag} /> : null}
@@ -84,9 +104,15 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {notes.map(({ note: n, goalTitle, taskTitle, tags: nt }) => (
             <li key={n.id}>
-              <Link href={`/notes/${n.id}`} className="block h-full rounded-xl border border-border bg-surface p-4 hover:border-accent/60">
+              <Link href={`/notes/${n.id}`} className={cn("lift relative block h-full overflow-hidden rounded-xl border border-border bg-surface p-4 pt-5 hover:border-[var(--gc)]", n.kind === "journal" ? "pop-pink" : n.goalId ? "pop-violet" : "pop-sky")}>
+                <span className="goal-fill absolute inset-x-0 top-0 h-1" aria-hidden />
                 <div className="flex items-start justify-between gap-2">
-                  <h2 className="line-clamp-2 font-medium">{n.title || (n.kind === "journal" ? `Journal — ${n.journalDate}` : "Untitled note")}</h2>
+                  <h2 className="line-clamp-2 font-medium">
+                    {moodOf(n.mood) ? (
+                      <span className="mr-1" title={`Mood: ${moodOf(n.mood)!.label}`}>
+                        {moodOf(n.mood)!.emoji}
+                      </span>
+                    ) : null}{n.title || (n.kind === "journal" ? `Journal — ${n.journalDate}` : "Untitled note")}</h2>
                   {n.favorite ? <Star size={14} className="shrink-0 fill-warn text-warn" aria-label="Favorite" /> : null}
                 </div>
                 <p className="mt-1 line-clamp-3 text-sm text-muted">{snippet(n.body, q) || <em>Empty</em>}</p>

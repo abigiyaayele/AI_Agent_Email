@@ -31,6 +31,20 @@
   --goal-rose: #b0406a;
   --goal-amber: #9a6400;
   --goal-green: #2d7a3e;
+  /* Bright section colours for icons, chips and banners (never body text on white). */
+  --pop-sun: #f5a524;
+  --pop-orange: #f97316;
+  --pop-coral: #f43f5e;
+  --pop-pink: #ec4899;
+  --pop-violet: #8b5cf6;
+  --pop-indigo: #6366f1;
+  --pop-sky: #0ea5e9;
+  --pop-teal: #14b8a6;
+  --pop-green: #22c55e;
+  --pop-slate: #64748b;
+  --hero-from: #fff1e6;
+  --hero-via: #fde2f3;
+  --hero-to: #e0ecff;
   color-scheme: light;
 }
 
@@ -61,6 +75,19 @@
   --goal-rose: #f09ab9;
   --goal-amber: #e6c063;
   --goal-green: #7fcf8f;
+  --pop-sun: #fbbf24;
+  --pop-orange: #fb923c;
+  --pop-coral: #fb7185;
+  --pop-pink: #f472b6;
+  --pop-violet: #a78bfa;
+  --pop-indigo: #818cf8;
+  --pop-sky: #38bdf8;
+  --pop-teal: #2dd4bf;
+  --pop-green: #4ade80;
+  --pop-slate: #94a3b8;
+  --hero-from: #3a2618;
+  --hero-via: #3a1f35;
+  --hero-to: #1c2a45;
   color-scheme: dark;
 }
 
@@ -70,6 +97,16 @@
 .goal-rose { --gc: var(--goal-rose); }
 .goal-amber { --gc: var(--goal-amber); }
 .goal-green { --gc: var(--goal-green); }
+.pop-sun { --gc: var(--pop-sun); }
+.pop-orange { --gc: var(--pop-orange); }
+.pop-coral { --gc: var(--pop-coral); }
+.pop-pink { --gc: var(--pop-pink); }
+.pop-violet { --gc: var(--pop-violet); }
+.pop-indigo { --gc: var(--pop-indigo); }
+.pop-sky { --gc: var(--pop-sky); }
+.pop-teal { --gc: var(--pop-teal); }
+.pop-green { --gc: var(--pop-green); }
+.pop-slate { --gc: var(--pop-slate); }
 .goal-tint { background: color-mix(in srgb, var(--gc) 14%, transparent); }
 .goal-ink { color: var(--gc); }
 .goal-fill { background: var(--gc); }
@@ -81,6 +118,18 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .goal-pop { animation: goal-pop 220ms ease-out both; }
+}
+
+/* Soft three-colour wash for the greeting banner and other "happy" headers. */
+.hero-wash {
+  background: linear-gradient(120deg, var(--hero-from), var(--hero-via) 50%, var(--hero-to));
+}
+
+/* A small lift on hover for cards people can tap. */
+@media (prefers-reduced-motion: no-preference) {
+  .lift { transition: transform 150ms ease, box-shadow 150ms ease; }
+  .lift:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.07); }
+  .pop-in { animation: goal-pop 260ms cubic-bezier(.2,.9,.3,1.3) both; }
 }
 
 @theme inline {

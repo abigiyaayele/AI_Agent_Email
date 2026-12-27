@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { Card, LinkButton, PageHeader } from "@/components/ui";
 import { NoteEditor } from "@/components/notes/note-editor";
+import { MoodPicker } from "@/components/notes/mood";
+import { promptsFor } from "@/lib/cheer";
 import { addDays, formatDate, formatInstant } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
 import { db } from "@/server/db/client";
@@ -48,8 +50,14 @@ export default async function NotePage({ params }: { params: Promise<{ id: strin
           </>
         }
       />
+      {journal ? (
+        <Card className="hero-wash">
+          <MoodPicker noteId={n.id} mood={n.mood} />
+        </Card>
+      ) : null}
       <Card>
         <NoteEditor
+          prompts={journal ? promptsFor(n.journalDate!) : []}
           id={n.id}
           journal={Boolean(journal)}
           initial={{ title: n.title, body: n.body, tags: d.tags.join(", "), goalId: n.goalId ?? "", taskId: n.taskId ?? "" }}

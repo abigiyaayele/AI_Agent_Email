@@ -5,7 +5,8 @@ import { Check, Minus, Plus, ShieldCheck, ShieldX } from "lucide-react";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ActionForm, FieldError, SubmitButton } from "@/components/ui/action-form";
 import { ConfirmButton, Dialog } from "@/components/ui/dialog";
-import { HABIT_FREQUENCIES, HABIT_FREQUENCY_LABEL, HABIT_MEASURES, HABIT_MEASURE_LABEL, type HabitFrequency, type HabitKind, type HabitMeasure } from "@/lib/constants";
+import { HABIT_COLORS, HABIT_EMOJIS, HABIT_FREQUENCIES, HABIT_FREQUENCY_LABEL, HABIT_MEASURES, HABIT_MEASURE_LABEL, type HabitColor, type HabitFrequency, type HabitKind, type HabitMeasure } from "@/lib/constants";
+import { celebrate } from "@/components/ui/celebrate";
 import { formatHabitValue, formatProgress, type DayState } from "@/lib/domain/habits";
 import { WEEKDAYS } from "@/lib/format";
 import type { ActionResult } from "@/lib/validation/common";
@@ -13,6 +14,8 @@ import { archiveHabitAction, createHabitAction, deleteHabitAction, setCheckinAct
 
 export type HabitFormValues = {
   title: string;
+  emoji: (typeof HABIT_EMOJIS)[number];
+  color: HabitColor;
   description: string;
   kind: HabitKind;
   measure: HabitMeasure;
@@ -27,6 +30,45 @@ export type HabitFormValues = {
 };
 
 type GoalOpt = { id: string; title: string };
+
+/** Emoji and colour for a habit: a row of swatches and a grid of emoji, with a live preview. */
+function HabitLookPicker({ emoji: initialEmoji, color: initialColor }: { emoji: HabitFormValues["emoji"]; color: HabitColor }) {
+  const [emoji, setEmoji] = useState(initialEmoji);
+  const [color, setColor] = useState<HabitColor>(initialColor);
+  return (
+    <div className="flex gap-3">
+      <span className={cn("goal-tint pop-in inline-flex size-14 shrink-0 items-center justify-center rounded-2xl text-3xl", `pop-${color}`)} key={`${emoji}-${color}`} aria-hidden>
+        {emoji}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium">Colour</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {HABIT_COLORS.map((c) => (
+              <label key={c} className="cursor-pointer" title={c}>
+                <input type="radio" name="color" value={c} checked={color === c} onChange={() => setColor(c)} className="peer sr-only" aria-label={c} />
+                <span className={cn("goal-fill block size-7 rounded-full ring-offset-2 ring-offset-surface transition-transform peer-checked:scale-110 peer-checked:ring-2 peer-checked:ring-fg/70 peer-focus-visible:ring-2 peer-focus-visible:ring-accent", `pop-${c}`)} />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium">Icon</legend>
+          <div className="grid grid-cols-8 gap-1 sm:grid-cols-12">
+            {HABIT_EMOJIS.map((e) => (
+              <label key={e} className="cursor-pointer">
+                <input type="radio" name="emoji" value={e} checked={emoji === e} onChange={() => setEmoji(e)} className="peer sr-only" aria-label={e} />
+                <span className={cn("flex aspect-square items-center justify-center rounded-lg text-lg transition-transform hover:scale-110 peer-checked:bg-[color-mix(in_srgb,var(--gc)_18%,transparent)] peer-checked:ring-2 peer-checked:ring-[var(--gc)] peer-focus-visible:ring-2 peer-focus-visible:ring-accent", `pop-${color}`)}>
+                  {e}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  );
+}
 
 function HabitForm({ action, defaults, goals, submitLabel, onDone, editing }: { action: (prev: unknown, fd: FormData) => Promise<ActionResult | null>; defaults: HabitFormValues; goals: GoalOpt[]; submitLabel: string; onDone: () => void; editing?: boolean }) {
   const [frequency, setFrequency] = useState<HabitFrequency>(defaults.frequency);
@@ -69,6 +111,7 @@ function HabitForm({ action, defaults, goals, submitLabel, onDone, editing }: { 
         <Input id="habit-title" name="title" defaultValue={defaults.title} required placeholder={quit ? "e.g. Late-night snacks" : "e.g. Read for 20 minutes"} />
         <FieldError name="title" />
       </Field>
+      <HabitLookPicker emoji={defaults.emoji} color={defaults.color} />
       <Field label="Notes" htmlFor="habit-description" hint="Optional. Why it matters, or what counts as done.">
         <Textarea id="habit-description" name="description" rows={2} defaultValue={defaults.description} />
       </Field>
@@ -180,7 +223,7 @@ export function NewHabitButton({ today, goals, label = "New habit", variant = "p
       <Dialog open={open} onClose={() => setOpen(false)} title="New habit">
         <HabitForm
           action={createHabitAction}
-          defaults={{ title: "", description: "", kind: "build", measure: "check", target: null, unit: "", reminderTime: null, frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5], timesPerWeek: 3, startDate: today, goalId: null }}
+          defaults={{ title: "", emoji: "✨", color: "orange", description: "", kind: "build", measure: "check", target: null, unit: "", reminderTime: null, frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5], timesPerWeek: 3, startDate: today, goalId: null }}
           goals={goals}
           submitLabel="Add habit"
           onDone={() => setOpen(false)}
@@ -209,9 +252,10 @@ function useCheckin(habitId: string, initial: boolean) {
   const [done, setDone] = useOptimistic(initial);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const toggle = (date: string) =>
+  const toggle = (date: string, from?: Element | null, cheer = true) =>
     start(async () => {
       setError(null);
+      if (!done && cheer) celebrate(from);
       setDone(!done);
       const res = await setCheckinAction({ habitId, date, done: !done });
       if (!res.ok) setError(res.error);
@@ -220,20 +264,21 @@ function useCheckin(habitId: string, initial: boolean) {
 }
 
 /** The main "done today" control. */
-export function CheckButton({ habitId, title, date, done: initial, size = "md" }: { habitId: string; title: string; date: string; done: boolean; size?: "sm" | "md" }) {
+export function CheckButton({ habitId, title, date, done: initial, size = "md", color = "green" }: { habitId: string; title: string; date: string; done: boolean; size?: "sm" | "md"; color?: HabitColor }) {
   const { done, pending, error, toggle } = useCheckin(habitId, initial);
   return (
     <div className="flex flex-col items-center">
       <button
         type="button"
-        onClick={() => toggle(date)}
+        onClick={(e) => toggle(date, e.currentTarget)}
         aria-pressed={done}
         aria-label={done ? `${title}: done today. Select to undo.` : `Mark ${title} done today`}
         disabled={pending}
         className={cn(
-          "inline-flex shrink-0 items-center justify-center rounded-full border-2 transition-colors",
+          "inline-flex shrink-0 items-center justify-center rounded-full border-2 transition-all active:scale-90",
+          `pop-${color}`,
           size === "sm" ? "h-8 w-8" : "h-10 w-10",
-          done ? "border-ok bg-ok text-white" : "border-border text-transparent hover:border-ok hover:text-ok/60",
+          done ? "goal-fill pop-in border-[var(--gc)] text-white" : "border-border text-transparent hover:border-[var(--gc)] hover:text-[var(--gc)]",
         )}
       >
         <Check size={size === "sm" ? 16 : 20} strokeWidth={3} aria-hidden />
@@ -248,7 +293,7 @@ export function CheckButton({ habitId, title, date, done: initial, size = "md" }
 }
 
 /** What the logging controls need to know about a habit. */
-export type HabitLogInfo = { habitId: string; title: string; kind: HabitKind; measure: HabitMeasure; target: number | null; unit: string };
+export type HabitLogInfo = { habitId: string; title: string; kind: HabitKind; measure: HabitMeasure; target: number | null; unit: string; color?: HabitColor };
 
 const QUICK_ADD: Record<"amount" | "duration", number[]> = { amount: [1, 2, 5], duration: [5, 10, 15, 30] };
 
@@ -326,11 +371,13 @@ function AmountControl({ info, date, value, size }: { info: HabitLogInfo; date: 
   const met = quit ? shown <= target : shown >= target;
   const over = quit && !met;
   const pct = quit ? (target ? Math.min(1, shown / target) : shown ? 1 : 0) : target ? Math.min(1, shown / target) : 0;
-  const color = over ? "var(--color-danger)" : met && !quit ? "var(--color-ok)" : quit ? "var(--color-warn)" : "var(--color-accent)";
-  const step = (delta: number) =>
+  const color = over ? "var(--color-danger)" : quit ? "var(--color-warn)" : info.color ? `var(--pop-${info.color})` : met ? "var(--color-ok)" : "var(--color-accent)";
+  const step = (delta: number, from?: Element | null) =>
     start(async () => {
       setError(null);
-      setShown(Math.max(0, shown + delta));
+      const next = Math.max(0, shown + delta);
+      if (!quit && target && shown < target && next >= target) celebrate(from, { message: "Target hit!" });
+      setShown(next);
       const res = await setCheckinAction({ habitId: info.habitId, date, add: delta });
       if (!res.ok) setError(res.error);
     });
@@ -340,13 +387,13 @@ function AmountControl({ info, date, value, size }: { info: HabitLogInfo; date: 
       <button
         type="button"
         disabled={pending}
-        onClick={() => (info.measure === "amount" ? step(1) : setOpen(true))}
+        onClick={(e) => (info.measure === "amount" ? step(1, e.currentTarget) : setOpen(true))}
         aria-label={info.measure === "amount" ? `Add 1 ${info.unit} to ${info.title} today (${label})` : `Log time for ${info.title} today (${label})`}
         className={cn("relative inline-flex shrink-0 items-center justify-center rounded-full", size === "sm" ? "h-8 w-8" : "h-10 w-10")}
         style={{ background: `conic-gradient(${color} ${pct * 360}deg, var(--color-border) 0deg)` }}
       >
         <span className={cn("inline-flex items-center justify-center rounded-full bg-surface", size === "sm" ? "h-6 w-6" : "h-8 w-8")}>
-          {met && !quit ? <Check size={size === "sm" ? 14 : 18} strokeWidth={3} className="text-ok" aria-hidden /> : <Plus size={size === "sm" ? 14 : 18} aria-hidden />}
+          {met && !quit ? <Check size={size === "sm" ? 14 : 18} strokeWidth={3} style={{ color }} aria-hidden /> : <Plus size={size === "sm" ? 14 : 18} aria-hidden />}
         </span>
       </button>
       <div className="flex flex-col">
@@ -413,7 +460,7 @@ function SlipButton({ info, date, slipped: initial, size }: { info: HabitLogInfo
 export function HabitLogControl({ info, date, done, value, size = "md" }: { info: HabitLogInfo; date: string; /** Today is a good day so far. */ done: boolean; /** Today's total (amount/time habits). */ value: number | null; size?: "sm" | "md" }) {
   if (info.measure !== "check") return <AmountControl info={info} date={date} value={value ?? 0} size={size} />;
   if (info.kind === "quit") return <SlipButton info={info} date={date} slipped={!done} size={size} />;
-  return <CheckButton habitId={info.habitId} title={info.title} date={date} done={done} size={size} />;
+  return <CheckButton habitId={info.habitId} title={info.title} date={date} done={done} size={size} color={info.color} />;
 }
 
 const STATE_LABEL: Record<DayState, string> = {
@@ -467,16 +514,17 @@ export function DayCell({
       <button
         type="button"
         disabled={!editable || pending}
-        onClick={() => (measured ? setOpen(true) : toggle(date))}
+        onClick={(e) => (measured ? setOpen(true) : toggle(date, e.currentTarget, !quit))}
         aria-pressed={editable && !measured ? done : undefined}
         aria-label={`${label}: ${stateLabel}${amount ? `, ${amount}` : ""}${editable ? action : ""}`}
         title={error ?? `${label}: ${stateLabel}${amount ? ` (${amount})` : ""}`}
         className={cn(
           "inline-flex items-center justify-center rounded-md text-xs tabular-nums transition-colors disabled:cursor-default",
           compact ? "h-7 w-7" : "aspect-square w-full max-w-11 sm:text-sm",
-          shown === "done" && "bg-ok text-white",
+          `pop-${info?.color ?? "green"}`,
+          shown === "done" && "goal-fill text-white",
           shown === "missed" && "bg-danger-soft text-danger",
-          shown === "pending" && "border-2 border-dashed border-ok text-fg",
+          shown === "pending" && "border-2 border-dashed border-[var(--gc)] text-fg",
           shown === "rest" && "bg-surface-2 text-muted",
           (shown === "future" || shown === "before_start") && "text-muted/60",
           measured && shown !== "done" && value ? "ring-1 ring-inset ring-ok/60" : null,

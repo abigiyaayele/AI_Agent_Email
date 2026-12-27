@@ -158,12 +158,25 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   );
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+/** Bright colour names for icons and tiles; each maps to a `pop-*` class in globals.css. */
+export type PopTone = "sun" | "orange" | "coral" | "pink" | "violet" | "indigo" | "sky" | "teal" | "green" | "slate";
+
+export function Stat({ label, value, hint, icon, tone }: { label: string; value: ReactNode; hint?: ReactNode; icon?: ReactNode; tone?: PopTone }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-3">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums">{value}</p>
-      {hint ? <p className="mt-0.5 text-xs text-muted">{hint}</p> : null}
+    <div className={clsx("relative overflow-hidden rounded-xl border border-border bg-surface p-3", tone && `pop-${tone}`)}>
+      {tone ? <span className="goal-fill absolute inset-x-0 top-0 h-1 opacity-80" aria-hidden /> : null}
+      <div className="flex items-start gap-2.5">
+        {icon ? (
+          <span className="goal-tint goal-ink mt-0.5 hidden size-9 shrink-0 sm:inline-flex items-center justify-center rounded-lg" aria-hidden>
+            {icon}
+          </span>
+        ) : null}
+        <div className="min-w-0">
+          <p className="text-xs text-muted">{label}</p>
+          <p className="mt-0.5 text-xl font-semibold tabular-nums">{value}</p>
+          {hint ? <p className="mt-0.5 text-xs text-muted">{hint}</p> : null}
+        </div>
+      </div>
     </div>
   );
 }

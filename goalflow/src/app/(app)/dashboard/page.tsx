@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
-import { AlertTriangle, CalendarClock, Flame } from "lucide-react";
+import { AlertTriangle, BookHeart, CalendarClock, Flame, ListChecks, PartyPopper, Sparkles, Sun, Target, Timer } from "lucide-react";
+import { greetingFor, nudgeFor } from "@/lib/cheer";
 import { HabitLogControl } from "@/components/habits/habit-client";
-import { logInfo } from "@/components/habits/habit-bits";
-import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, ProgressBar, Stat } from "@/components/ui";
+import { HabitBadge, logInfo } from "@/components/habits/habit-bits";
+import { Badge, Card, CardHeader, EmptyState, LinkButton, ProgressBar, Stat } from "@/components/ui";
 import { PaceBadge } from "@/components/goals/goal-bits";
 import { DayTimeline, type TimelineItem } from "@/components/planner/timeline";
 import { QuickAdd, TaskListView } from "@/components/tasks/task-list";
@@ -93,23 +94,45 @@ export default async function DashboardPage() {
   const behind = active.filter((g) => g.pace === "behind" || g.pace === "at_risk" || g.pace === "overdue").length;
   const [ph] = prefs.preferredStart.split(":").map(Number);
   const [eh] = prefs.preferredEnd.split(":").map(Number);
+  const greeting = greetingFor(local.hour);
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title={`Good ${local.hour < 12 ? "morning" : local.hour < 18 ? "afternoon" : "evening"}, ${user.name.split(" ")[0]}`}
-        subtitle={local.toFormat("cccc, d LLLL yyyy")}
-        actions={
-          <>
+      <header className="hero-wash relative overflow-hidden rounded-2xl border border-border p-5 sm:p-6">
+        <div className="relative flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-muted">{local.toFormat("cccc, d LLLL yyyy")}</p>
+            <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-3xl">
+              {greeting.word}, {user.name.split(" ")[0]} <span aria-hidden>{greeting.emoji}</span>
+            </h1>
+            <p className="mt-2 flex items-center gap-1.5 text-sm text-fg/80">
+              <Sparkles size={14} className="text-[var(--pop-pink)]" aria-hidden /> {nudgeFor(today)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <LinkButton size="sm" href="/today">
-              Plan my day
+              <Sun size={14} aria-hidden /> Plan my day
+            </LinkButton>
+            <LinkButton size="sm" href={`/notes/journal?date=${today}`}>
+              <BookHeart size={14} aria-hidden /> Journal
             </LinkButton>
             <LinkButton size="sm" variant="primary" href="/plan/day">
               Daily summary
             </LinkButton>
-          </>
-        }
-      />
+          </div>
+        </div>
+        {rows.length ? (
+          <div className="relative mt-4">
+            <div className="mb-1 flex justify-between text-xs font-medium text-fg/70">
+              <span>Today&apos;s progress</span>
+              <span className="tabular-nums">{Math.round((done.length / rows.length) * 100)}%</span>
+            </div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-surface/70" role="progressbar" aria-label="Tasks done today" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((done.length / rows.length) * 100)}>
+              <div className="h-full rounded-full bg-gradient-to-r from-[var(--pop-orange)] via-[var(--pop-pink)] to-[var(--pop-violet)]" style={{ width: `${(done.length / rows.length) * 100}%` }} />
+            </div>
+          </div>
+        ) : null}
+      </header>
       {!prefs.onboarded ? (
         <Card>
           <p className="font-medium">Finish setting up</p>
@@ -121,10 +144,10 @@ export default async function DashboardPage() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Today" value={`${done.length} / ${rows.length} done`} hint={`${formatMinutes(planned)} planned of ${formatMinutes(capacity)} available`} />
-        <Stat label="Focus today" value={formatMinutes(focusToday)} hint={`${formatMinutes(sheet.focus)} this week`} />
-        <Stat label="Overdue" value={overdue.length} hint={overdue.length ? "needs a new date" : "nothing late"} />
-        <Stat label="Goals behind pace" value={behind} hint={`${active.length} active goals`} />
+        <Stat tone="teal" icon={<ListChecks size={18} />} label="Today" value={`${done.length} / ${rows.length} done`} hint={`${formatMinutes(planned)} planned of ${formatMinutes(capacity)} available`} />
+        <Stat tone="violet" icon={<Timer size={18} />} label="Focus today" value={formatMinutes(focusToday)} hint={`${formatMinutes(sheet.focus)} this week`} />
+        <Stat tone={overdue.length ? "coral" : "green"} icon={overdue.length ? <AlertTriangle size={18} /> : <PartyPopper size={18} />} label="Overdue" value={overdue.length} hint={overdue.length ? "needs a new date" : "nothing late"} />
+        <Stat tone="sky" icon={<Target size={18} />} label="Goals behind pace" value={behind} hint={`${active.length} active goals`} />
       </div>
 
       <Card>
@@ -228,6 +251,7 @@ export default async function DashboardPage() {
                 {[...todayHabits, ...quitHabits].map((h) => (
                   <li key={h.habit.id} className="flex items-center gap-3">
                     <HabitLogControl size="sm" info={logInfo(h.habit)} date={today} done={h.doneToday} value={h.todayValue} />
+                    <HabitBadge size="sm" emoji={h.habit.emoji} color={h.habit.color} />
                     <Link href={`/habits/${h.habit.id}`} className={h.doneToday && h.habit.kind === "build" ? "flex-1 truncate text-sm text-muted hover:underline" : "flex-1 truncate text-sm hover:underline"}>
                       {h.habit.title}
                     </Link>
