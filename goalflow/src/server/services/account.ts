@@ -149,7 +149,7 @@ export async function exportUserData(userId: string) {
     .select({ id: s.users.id, email: s.users.email, name: s.users.name, createdAt: s.users.createdAt })
     .from(s.users)
     .where(eq(s.users.id, userId));
-  const [preferences, schedules, goals, milestones, snapshots, tasks, checklist, dependencies, sessions, reminders, notifications, notes, tags, reviews, rules, habits, habitCheckins, suggestions] =
+  const [preferences, schedules, goals, milestones, snapshots, tasks, checklist, dependencies, sessions, reminders, notifications, notes, tags, reviews, rules, habits, habitCheckins, suggestions, yearVisions] =
     await Promise.all([
       d.select().from(s.userPreferences).where(eq(s.userPreferences.userId, userId)),
       d.select().from(s.schedules).where(eq(s.schedules.userId, userId)),
@@ -169,6 +169,7 @@ export async function exportUserData(userId: string) {
       d.select().from(s.habits).where(eq(s.habits.userId, userId)),
       d.select().from(s.habitCheckins).where(eq(s.habitCheckins.userId, userId)),
       d.select().from(s.aiSuggestions).where(eq(s.aiSuggestions.userId, userId)),
+      d.select().from(s.yearVisions).where(eq(s.yearVisions.userId, userId)),
     ]);
   const sharedGoalMemberships = await d.select().from(s.goalParticipants).where(eq(s.goalParticipants.userId, userId));
   const noteTags = await d
@@ -200,6 +201,7 @@ export async function exportUserData(userId: string) {
     habits,
     habitCheckins,
     suggestions,
+    yearVisions,
     sharedGoalMemberships,
   };
 }

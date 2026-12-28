@@ -7,11 +7,13 @@ import { todayIn } from "@/lib/domain/periods";
 import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
 import { CheckinSchema, HabitSchema, type CheckinInput } from "@/lib/validation/habit";
 import { requireAuth } from "@/server/auth/session";
-import { createHabit, deleteHabit, HabitError, logHabit, setHabitArchived, updateHabit } from "@/server/services/habits";
+import { createHabit, deleteHabit, getHabit, HabitError, logHabit, setHabitArchived, toRule, updateHabit } from "@/server/services/habits";
+import { milestoneAt } from "@/lib/domain/badges";
+import { streaks } from "@/lib/domain/habits";
 
 const id = z.string().uuid();
 
-function habitError(err: unknown): ActionResult {
+function habitError(err: unknown): Extract<ActionResult, { ok: false }> {
   if (err instanceof HabitError) return { ok: false, error: err.message, fieldErrors: err.field ? { [err.field]: err.message } : undefined };
   throw err;
 }
@@ -50,18 +52,29 @@ export async function updateHabitAction(habitId: string, _prev: unknown, fd: For
 }
 
 /** Log a day: `{ done }`, `{ value }` (the day's total) or `{ add }`. */
-export async function setCheckinAction(input: CheckinInput): Promise<ActionResult> {
+export async function setCheckinAction(input: CheckinInput): Promise<ActionResult<{ badge: { emoji: string; name: string; threshold: number; unit: "day" | "week" } | null }>> {
   const { user, prefs } = await requireAuth();
   const parsed = CheckinSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Invalid entry." };
   const { habitId, date, ...log } = parsed.data;
+  const today = todayIn(prefs.timezone);
   try {
-    await logHabit(user.id, habitId, date, log, todayIn(prefs.timezone));
+    await logHabit(user.id, habitId, date, log, today);
   } catch (err) {
     return habitError(err);
   }
   revalidate();
-  return { ok: true };
+  // A check-in that lands a streak on a badge's length gets a bigger cheer on the client.
+  let badge = null;
+  if (!("done" in log && log.done === false)) {
+    const h = await getHabit(user.id, habitId, today);
+    if (h && h.done.has(date)) {
+      const st = streaks(toRule(h.habit), h.done, today, prefs.weekStartsOn);
+      const b = milestoneAt(st.current, st.unit);
+      if (b) badge = { emoji: b.emoji, name: b.name, threshold: b.threshold, unit: b.unit };
+    }
+  }
+  return { ok: true, data: { badge } };
 }
 
 export async function archiveHabitAction(habitId: string, archived: boolean) {

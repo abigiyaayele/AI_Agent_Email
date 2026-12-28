@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flame, Trophy } from "lucide-react";
 import { DayCell, EditHabitButton, HabitActions, HabitLogControl } from "@/components/habits/habit-client";
 import { formValues, logInfo, weeklyConsistency, YearHeatmap, HabitBadge } from "@/components/habits/habit-bits";
 import { ConsistencyChart } from "@/components/progress/charts";
+import { BadgeShelf } from "@/components/habits/badges";
+import { habitBadges } from "@/lib/domain/badges";
 import { Badge, Card, CardHeader, PageHeader, Stat, buttonClass } from "@/components/ui";
 import { badDayState, consistency, dayState, describeSchedule, describeTarget, formatHabitValue, formatProgress, monthGrid, streaks, weekProgress, weeklyTarget } from "@/lib/domain/habits";
 import { addDays, formatDate, todayIn } from "@/lib/domain/periods";
@@ -48,9 +50,10 @@ export default async function HabitPage({ params, searchParams }: { params: Prom
   const weekdayOrder = Array.from({ length: 7 }, (_, i) => WEEKDAYS[(wso - 1 + i) % 7]!);
   const inMonth = [...done].filter((d) => d.startsWith(month)).length;
   const unit = streak.unit;
+  const badges = habitBadges(streak, done.size);
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 pop-${habit.color}`}>
       <PageHeader
         title={
           <span className="flex items-center gap-3">
@@ -106,6 +109,8 @@ export default async function HabitPage({ params, searchParams }: { params: Prom
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
+          tone="orange"
+          icon={<Flame size={18} />}
           label="Current streak"
           value={plural(streak.current, unit)}
           hint={
@@ -122,7 +127,7 @@ export default async function HabitPage({ params, searchParams }: { params: Prom
                   : "check in to start one"
           }
         />
-        <Stat label="Longest streak" value={plural(streak.longest, unit)} />
+        <Stat tone="violet" icon={<Trophy size={18} />} label="Longest streak" value={plural(streak.longest, unit)} />
         <Stat label="Consistency, 30 days" value={c30.pct === null ? "–" : `${Math.round(c30.pct)}%`} hint={`${c30.done} of ${c30.expected} expected`} />
         {measured ? (
           <Stat
@@ -134,6 +139,11 @@ export default async function HabitPage({ params, searchParams }: { params: Prom
           <Stat label="All-time consistency" value={cAll.pct === null ? "–" : `${Math.round(cAll.pct)}%`} hint={quit ? `${plural(done.size, "clean day")} in total` : `${plural(done.size, "check-in")} in total`} />
         )}
       </div>
+
+      <Card>
+        <CardHeader title="🏅 Badges" subtitle={`${badges.earned.length} of ${badges.earned.length + badges.locked.length} earned`} />
+        <BadgeShelf progress={badges} />
+      </Card>
 
       <div className="grid gap-5 lg:grid-cols-5">
         <Card className="lg:col-span-3">
@@ -211,7 +221,7 @@ export default async function HabitPage({ params, searchParams }: { params: Prom
           </table>
           <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
             <span className="flex items-center gap-1">
-              <span className="inline-block h-3 w-3 rounded bg-ok" /> {quit ? "clean" : measured ? "on target" : "done"}
+              <span className="inline-block h-3 w-3 rounded goal-fill" /> {quit ? "clean" : measured ? "on target" : "done"}
             </span>
             {habit.frequency !== "weekly" ? (
               <span className="flex items-center gap-1">

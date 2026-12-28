@@ -5,7 +5,7 @@ import { Check, Minus, Plus, ShieldCheck, ShieldX } from "lucide-react";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ActionForm, FieldError, SubmitButton } from "@/components/ui/action-form";
 import { ConfirmButton, Dialog } from "@/components/ui/dialog";
-import { HABIT_COLORS, HABIT_EMOJIS, HABIT_FREQUENCIES, HABIT_FREQUENCY_LABEL, HABIT_MEASURES, HABIT_MEASURE_LABEL, type HabitColor, type HabitFrequency, type HabitKind, type HabitMeasure } from "@/lib/constants";
+import { HABIT_COLORS, HABIT_EMOJIS, HABIT_FREQUENCIES, HABIT_FREQUENCY_LABEL, HABIT_MEASURES, HABIT_MEASURE_LABEL, type HabitColor, type HabitFrequency, type HabitRoutine, HABIT_ROUTINES, HABIT_ROUTINE_LABEL, type HabitKind, type HabitMeasure } from "@/lib/constants";
 import { celebrate } from "@/components/ui/celebrate";
 import { formatHabitValue, formatProgress, type DayState } from "@/lib/domain/habits";
 import { WEEKDAYS } from "@/lib/format";
@@ -16,6 +16,7 @@ export type HabitFormValues = {
   title: string;
   emoji: (typeof HABIT_EMOJIS)[number];
   color: HabitColor;
+  routine: HabitRoutine;
   description: string;
   kind: HabitKind;
   measure: HabitMeasure;
@@ -191,6 +192,19 @@ function HabitForm({ action, defaults, goals, submitLabel, onDone, editing }: { 
           <FieldError name="goalId" />
         </Field>
       </div>
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Routine</legend>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {HABIT_ROUTINES.map((r) => (
+            <label key={r} className="cursor-pointer">
+              <input type="radio" name="routine" value={r} defaultChecked={defaults.routine === r} className="peer sr-only" />
+              <span className={cn("flex items-center justify-center gap-1 rounded-lg border border-border px-2 py-2 text-sm peer-checked:border-[var(--gc)] peer-checked:bg-[color-mix(in_srgb,var(--gc)_14%,transparent)] peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-accent", `pop-${HABIT_ROUTINE_LABEL[r].tone}`)}>
+                <span aria-hidden>{HABIT_ROUTINE_LABEL[r].emoji}</span> {r === "anytime" ? "Any time" : r[0]!.toUpperCase() + r.slice(1)}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <Field label="Daily reminder" htmlFor="habit-reminder" hint={frequency === "specific_days" ? "Sent on the chosen days, unless it's already done." : "Optional. Skipped on days it's already done."}>
         <Input id="habit-reminder" name="reminderTime" type="time" defaultValue={defaults.reminderTime ?? ""} className="w-36" />
         <FieldError name="reminderTime" />
@@ -223,7 +237,7 @@ export function NewHabitButton({ today, goals, label = "New habit", variant = "p
       <Dialog open={open} onClose={() => setOpen(false)} title="New habit">
         <HabitForm
           action={createHabitAction}
-          defaults={{ title: "", emoji: "✨", color: "orange", description: "", kind: "build", measure: "check", target: null, unit: "", reminderTime: null, frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5], timesPerWeek: 3, startDate: today, goalId: null }}
+          defaults={{ title: "", emoji: "✨", color: "orange", routine: "anytime", description: "", kind: "build", measure: "check", target: null, unit: "", reminderTime: null, frequency: "daily", daysOfWeek: [1, 2, 3, 4, 5], timesPerWeek: 3, startDate: today, goalId: null }}
           goals={goals}
           submitLabel="Add habit"
           onDone={() => setOpen(false)}
@@ -247,6 +261,12 @@ export function EditHabitButton({ habitId, defaults, goals }: { habitId: string;
   );
 }
 
+/** A streak that just reached a badge gets a big burst in the middle of the screen. */
+function cheerBadge(res: Awaited<ReturnType<typeof setCheckinAction>>) {
+  const b = res.ok ? res.data?.badge : null;
+  if (b) celebrate(null, { big: true, message: `${b.emoji} ${b.threshold}-${b.unit} streak! ${b.name}` });
+}
+
 /** Toggle with an optimistic state so a tap feels instant; reverts and explains if the server refuses. */
 function useCheckin(habitId: string, initial: boolean) {
   const [done, setDone] = useOptimistic(initial);
@@ -258,6 +278,7 @@ function useCheckin(habitId: string, initial: boolean) {
       if (!done && cheer) celebrate(from);
       setDone(!done);
       const res = await setCheckinAction({ habitId, date, done: !done });
+      cheerBadge(res);
       if (!res.ok) setError(res.error);
     });
   return { done, pending, error, toggle };
@@ -308,6 +329,7 @@ export function LogDialog({ info, date, dateLabel, value, open, onClose }: { inf
     start(async () => {
       setError(null);
       const res = await setCheckinAction({ habitId: info.habitId, date, value: v });
+      cheerBadge(res);
       if (res.ok) onClose();
       else setError(res.error);
     });
@@ -379,6 +401,7 @@ function AmountControl({ info, date, value, size }: { info: HabitLogInfo; date: 
       if (!quit && target && shown < target && next >= target) celebrate(from, { message: "Target hit!" });
       setShown(next);
       const res = await setCheckinAction({ habitId: info.habitId, date, add: delta });
+      cheerBadge(res);
       if (!res.ok) setError(res.error);
     });
   const label = `${formatHabitValue(info, shown)} of ${quit ? "at most " : ""}${formatHabitValue(info, target)}`;
@@ -427,6 +450,7 @@ function SlipButton({ info, date, slipped: initial, size }: { info: HabitLogInfo
       setSlipped(!slipped);
       // done true = a clean day; done false = a slip.
       const res = await setCheckinAction({ habitId: info.habitId, date, done: slipped });
+      cheerBadge(res);
       if (!res.ok) setError(res.error);
     });
   const Icon = slipped ? ShieldX : ShieldCheck;
