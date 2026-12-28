@@ -3,7 +3,10 @@ import { Bell, CalendarCheck, CheckCheck, Flame, Percent } from "lucide-react";
 import { DayCell, HabitLogControl, NewHabitButton } from "@/components/habits/habit-client";
 import { HabitBadge, logInfo, weeklyConsistency } from "@/components/habits/habit-bits";
 import { ConsistencyChart } from "@/components/progress/charts";
-import { Badge, Card, CardHeader, EmptyState, PageHeader, Stat } from "@/components/ui";
+import { TrophyShelf } from "@/components/habits/badges";
+import { habitBadges } from "@/lib/domain/badges";
+import { Badge, Card, CardHeader, EmptyState, PageHeader, Stat, cn } from "@/components/ui";
+import { HABIT_ROUTINES, HABIT_ROUTINE_LABEL } from "@/lib/constants";
 import { badDayState, describeSchedule, describeTarget } from "@/lib/domain/habits";
 import { formatDate, todayIn } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
@@ -34,6 +37,12 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
   const best = habits.reduce<(typeof habits)[number] | null>((b, h) => (!b || h.streak.current > b.streak.current ? h : b), null);
   const series = weeklyConsistency(habits, today, 12, wso);
   const goalOpts = goals.map((g) => ({ id: g.id, title: g.title }));
+  // Habits grouped into morning, afternoon and evening routines, then the rest.
+  const groups = HABIT_ROUTINES.map((routine) => {
+    const items = habits.filter((h) => h.habit.routine === routine);
+    const counted = items.filter((h) => h.habit.kind === "build" && (h.dueToday || h.doneToday));
+    return { routine, items, due: counted.length, done: counted.filter((h) => h.doneToday).length };
+  }).filter((g) => g.items.length);
 
   return (
     <div className="space-y-5">
@@ -65,8 +74,30 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
                 ? "History is kept. Restore a habit from its page."
                 : "Tap the circle to log today, or a day in the strip to fix an earlier day. For habits to quit, the shield logs a slip."
             } />
-          <ul className="divide-y divide-border">
-            {habits.map((h) => (
+          <div className="space-y-5">
+            {groups.map(({ routine, items, done: groupDone, due }) => (
+              <div key={routine}>
+                {groups.length > 1 || routine !== "anytime" ? (
+                  <div className={cn("mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2", `pop-${HABIT_ROUTINE_LABEL[routine].tone}`, "goal-tint")}>
+                    <span className="text-lg" aria-hidden>
+                      {HABIT_ROUTINE_LABEL[routine].emoji}
+                    </span>
+                    <h3 className="font-semibold">{HABIT_ROUTINE_LABEL[routine].label}</h3>
+                    {due ? (
+                      <>
+                        <span className="text-sm text-muted tabular-nums">
+                          {groupDone} of {due} done
+                        </span>
+                        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-surface/80" aria-hidden>
+                          <span className="goal-fill block h-full rounded-full" style={{ width: `${(groupDone / due) * 100}%` }} />
+                        </span>
+                        {groupDone >= due ? <Badge tone="ok">Routine complete 🎉</Badge> : null}
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+                <ul className="divide-y divide-border">
+                  {items.map((h) => (
               <li key={h.habit.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
                 {showArchived ? null : <HabitLogControl info={logInfo(h.habit)} date={today} done={h.doneToday} value={h.todayValue} />}
                 <HabitBadge emoji={h.habit.emoji} color={h.habit.color} />
@@ -133,8 +164,11 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
                   </span>
                 </div>
               </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </Card>
       ) : (
         <EmptyState
@@ -146,6 +180,13 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
             : "Habits are small things you repeat (every day, on chosen days, or a few times a week) or things you want to stop. Track them as done or not, as an amount like glasses of water, or as time spent."}
         </EmptyState>
       )}
+
+      {!showArchived && habits.length ? (
+        <Card>
+          <CardHeader title="🏆 Trophy shelf" subtitle="Badges come from streaks and from the total of days you showed up. Once earned, they stay." />
+          <TrophyShelf habits={habits.map((h) => ({ id: h.habit.id, title: h.habit.title, emoji: h.habit.emoji, progress: habitBadges(h.streak, h.total) }))} />
+        </Card>
+      ) : null}
 
       {!showArchived && habits.length ? (
         <Card>

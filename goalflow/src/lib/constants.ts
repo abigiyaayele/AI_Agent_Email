@@ -245,3 +245,16 @@ export const HABIT_EMOJIS = [
 /** Colours people can pick for a habit; same names as the `pop-*` classes. */
 export const HABIT_COLORS = ["orange", "coral", "pink", "violet", "indigo", "sky", "teal", "green", "sun"] as const;
 export type HabitColor = (typeof HABIT_COLORS)[number];
+
+/** When in the day a habit belongs; habits in the same routine are shown and ticked off together. */
+export const HABIT_ROUTINES = ["morning", "afternoon", "evening", "anytime"] as const;
+export type HabitRoutine = (typeof HABIT_ROUTINES)[number];
+export const HABIT_ROUTINE_LABEL: Record<HabitRoutine, { label: string; emoji: string; tone: HabitColor }> = {
+  morning: { label: "Morning routine", emoji: "🌅", tone: "sun" },
+  afternoon: { label: "Afternoon", emoji: "🌤️", tone: "sky" },
+  evening: { label: "Evening routine", emoji: "🌙", tone: "indigo" },
+  anytime: { label: "Any time", emoji: "✨", tone: "pink" },
+};
+
+/** Up to this many tiles on a yearly vision board. */
+export const MAX_VISION_ITEMS = 12;

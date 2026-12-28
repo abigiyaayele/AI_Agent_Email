@@ -35,6 +35,7 @@ import {
   HABIT_COLORS,
   HABIT_EMOJIS,
   HABIT_KINDS,
+  HABIT_ROUTINES,
   HABIT_MEASURES,
   METRIC_TYPES,
   NOTE_KINDS,
@@ -907,6 +908,8 @@ export const habits = pgTable(
     emoji: text("emoji", { enum: HABIT_EMOJIS }).notNull().default("✨"),
     /** Bright colour for the habit's tile and check circle (a `pop-*` name). */
     color: text("color", { enum: HABIT_COLORS }).notNull().default("orange"),
+    /** Morning, afternoon or evening routine, or any time of day. */
+    routine: text("routine", { enum: HABIT_ROUTINES }).notNull().default("anytime"),
     /** "check" (done or not), "amount" (in `unit`) or "duration" (minutes). */
     measure: text("measure", { enum: HABIT_MEASURES }).notNull().default("check"),
     /**
@@ -927,6 +930,29 @@ export const habits = pgTable(
   },
   (t) => [index("habits_user_idx").on(t.userId, t.archivedAt)],
 );
+
+/**
+ * A person's theme for one calendar year: a word of the year, an intention in their own words, and
+ * a vision board of short emoji tiles (what the year should feel like or bring).
+ */
+export const yearVisions = pgTable(
+  "year_visions",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    year: integer("year").notNull(),
+    word: text("word").notNull().default(""),
+    intention: text("intention").notNull().default(""),
+    color: text("color", { enum: HABIT_COLORS }).notNull().default("violet"),
+    items: jsonb("items").$type<{ emoji: string; text: string }[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("year_visions_user_year_idx").on(t.userId, t.year)],
+);
+export type YearVision = typeof yearVisions.$inferSelect;
 
 /**
  * One row per habit per local date that has a log: done (check habits you build), a slip (check

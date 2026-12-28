@@ -13,6 +13,7 @@ export const formValues = (h: Habit): HabitFormValues => ({
   title: h.title,
   emoji: h.emoji,
   color: h.color,
+  routine: h.routine,
   description: h.description,
   kind: h.kind,
   measure: h.measure,
@@ -68,7 +69,7 @@ export function YearHeatmap({ rule, done, today, weekStartsOn = 1, quit = false 
                     title={future ? undefined : `${formatDate(date, "EEE d LLL yyyy")}: ${done.has(date) ? yes : no}`}
                     className={cn(
                       "h-2.5 w-2.5 rounded-[2px]",
-                      future ? "bg-transparent" : done.has(date) ? "bg-ok" : before ? "bg-surface-2/50" : quit && isScheduledOn(rule, date) ? "bg-danger-soft" : "bg-surface-2",
+                      future ? "bg-transparent" : done.has(date) ? "goal-fill" : before ? "bg-surface-2/50" : quit && isScheduledOn(rule, date) ? "bg-danger-soft" : "bg-surface-2",
                     )}
                   />
                 );
@@ -79,7 +80,7 @@ export function YearHeatmap({ rule, done, today, weekStartsOn = 1, quit = false 
       </div>
       <p className="mt-2 flex items-center gap-2 text-xs text-muted">
         <span className={cn("inline-block h-2.5 w-2.5 rounded-[2px]", quit ? "bg-danger-soft" : "bg-surface-2")} /> {no}
-        <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-ok" /> {yes} · {count} {quit ? "clean days" : "check-ins"} in the last 12 months
+        <span className="inline-block h-2.5 w-2.5 rounded-[2px] goal-fill" /> {yes} · {count} {quit ? "clean days" : "check-ins"} in the last 12 months
       </p>
     </div>
   );

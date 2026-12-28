@@ -16,6 +16,8 @@ import { saveReflectionAction } from "@/server/actions/reviews";
 import { requireAuth } from "@/server/auth/session";
 import { periodReview } from "@/server/services/reviews";
 import { toLoadTask } from "@/server/services/tasks";
+import { getYearVision } from "@/server/services/vision";
+import { YearVision } from "@/components/vision/year-vision";
 
 export async function generateMetadata({ params }: { params: Promise<{ horizon: string }> }) {
   const { horizon } = await params;
@@ -51,7 +53,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
   const sp = await searchParams;
   const today = todayIn(tz);
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
-  const r = await periodReview(user.id, prefs, type, date);
+  const [r, vision] = await Promise.all([periodReview(user.id, prefs, type, date), type === "year" ? getYearVision(user.id, Number(date.slice(0, 4))) : Promise.resolve(null)]);
   const { period, metrics: m, prevMetrics: pm, report } = r;
   const next = shiftPeriod(period, 1, tz, prefs.weekStartsOn);
   const prevStart = shiftPeriod(period, -1, tz, prefs.weekStartsOn).start;
@@ -85,6 +87,14 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
           </>
         }
       />
+
+      {type === "year" ? (
+        <YearVision
+          key={period.start}
+          year={Number(period.start.slice(0, 4))}
+          initial={vision ? { word: vision.word, intention: vision.intention, color: vision.color, items: vision.items } : null}
+        />
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Completed (planned)" value={`${m.completedPlanned} / ${m.planned}`} hint={m.completed !== m.completedPlanned ? `${m.completed} completed in total` : undefined} />

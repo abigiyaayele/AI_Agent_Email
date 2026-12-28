@@ -3,9 +3,11 @@ import { Suspense } from "react";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import { AlertTriangle, BookHeart, CalendarClock, Flame, ListChecks, PartyPopper, Sparkles, Sun, Target, Timer } from "lucide-react";
 import { greetingFor, nudgeFor } from "@/lib/cheer";
+import { HABIT_ROUTINES } from "@/lib/constants";
+import { getYearVision } from "@/server/services/vision";
 import { HabitLogControl } from "@/components/habits/habit-client";
 import { HabitBadge, logInfo } from "@/components/habits/habit-bits";
-import { Badge, Card, CardHeader, EmptyState, LinkButton, ProgressBar, Stat } from "@/components/ui";
+import { Badge, Card, CardHeader, EmptyState, LinkButton, ProgressBar, Stat, cn } from "@/components/ui";
 import { PaceBadge } from "@/components/goals/goal-bits";
 import { DayTimeline, type TimelineItem } from "@/components/planner/timeline";
 import { QuickAdd, TaskListView } from "@/components/tasks/task-list";
@@ -37,13 +39,13 @@ export default async function DashboardPage() {
   const week = periodContaining("week", today, tz, prefs.weekStartsOn);
   // Everything that doesn't read tasks starts now, while repeating tasks are filled in.
   const together = loadTogetherSummary(user.id, today);
-  const independent = Promise.all([listSchedules(user.id), goalOptions(user.id), listHabits(user.id, today, prefs.weekStartsOn)]);
+  const independent = Promise.all([listSchedules(user.id), goalOptions(user.id), listHabits(user.id, today, prefs.weekStartsOn), getYearVision(user.id, Number(today.slice(0, 4)))]);
   // Both are awaited below; this only stops an early failure from being reported as unhandled.
   together.catch(() => {});
   independent.catch(() => {});
   await materializeRecurring(user.id, start, dayBounds(addDays(today, 7), tz).end);
 
-  const [rows, overdue, upcoming, forest, sheet, [schedules, goals, habits]] = await Promise.all([
+  const [rows, overdue, upcoming, forest, sheet, [schedules, goals, habits, vision]] = await Promise.all([
     tasksInRange(user.id, start, end),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -63,7 +65,9 @@ export default async function DashboardPage() {
     buildTimesheet(user.id, tz, eachDate(week.start, week.end), now),
     independent,
   ]);
-  const todayHabits = habits.filter((h) => h.dueToday || (h.doneToday && h.habit.kind === "build"));
+  const routineOrder = (h: (typeof habits)[number]) => HABIT_ROUTINES.indexOf(h.habit.routine);
+  // Morning habits first, then afternoon, evening and the rest, so the list follows the day.
+  const todayHabits = habits.filter((h) => h.dueToday || (h.doneToday && h.habit.kind === "build")).sort((a, b) => routineOrder(a) - routineOrder(b));
   // Habits to quit are listed after the rest: there is nothing to do, only a slip to log.
   const quitHabits = habits.filter((h) => h.habit.kind === "quit" && h.habit.startDate <= today);
 
@@ -108,6 +112,13 @@ export default async function DashboardPage() {
             <p className="mt-2 flex items-center gap-1.5 text-sm text-fg/80">
               <Sparkles size={14} className="text-[var(--pop-pink)]" aria-hidden /> {nudgeFor(today)}
             </p>
+            <Link
+              href="/plan/year"
+              className={cn("mt-3 inline-flex items-center gap-1.5 rounded-full bg-surface/80 px-3 py-1 text-sm font-medium shadow-sm hover:bg-surface", `pop-${vision?.color ?? "violet"}`)}
+            >
+              <span className="goal-ink">{today.slice(0, 4)}</span>
+              {vision?.word ? <span className="goal-ink font-bold">{vision.word}</span> : <span className="text-muted">Pick your word of the year →</span>}
+            </Link>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <LinkButton size="sm" href="/today">
