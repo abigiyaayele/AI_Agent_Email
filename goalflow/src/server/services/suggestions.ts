@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { SuggestionKind, SuggestionStatus } from "@/lib/constants";
 import type { DraftPlan } from "@/lib/domain/breakdown";
@@ -159,11 +159,11 @@ export function listSuggestions(userId: string, statuses: SuggestionStatus[] = [
 }
 
 export async function countPendingSuggestions(userId: string) {
-  const rows = await db()
-    .select({ id: s.aiSuggestions.id })
+  const [row] = await db()
+    .select({ n: sql<number>`count(*)::int` })
     .from(s.aiSuggestions)
     .where(and(eq(s.aiSuggestions.userId, userId), eq(s.aiSuggestions.status, "pending")));
-  return rows.length;
+  return row?.n ?? 0;
 }
 
 export async function getSuggestion(userId: string, id: string) {

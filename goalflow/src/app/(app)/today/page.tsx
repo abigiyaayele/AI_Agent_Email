@@ -13,7 +13,7 @@ import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { listSchedules } from "@/server/services/account";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
-import { materializeRecurring, sortByPriority, tasksInRange, toLoadTask } from "@/server/services/tasks";
+import { sortByPriority, tasksInRange, toLoadTask, withRepeatsFilledIn } from "@/server/services/tasks";
 
 export const metadata = { title: "My Day" };
 
@@ -24,14 +24,12 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const today = todayIn(tz);
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
   const { start, end } = dayBounds(date, tz);
-  // Queries that don't read tasks start while repeating tasks are filled in.
-  const independent = Promise.all([listSchedules(user.id), goalOptions(user.id)]);
-  independent.catch(() => {}); // awaited below; only stops an early failure being reported as unhandled
-  await materializeRecurring(user.id, start, dayBounds(addDays(date, 14), tz).end);
   const now = new Date();
 
-  const [rows, overdueRows, backlogRows, [commitments, goals]] = await Promise.all([
-    tasksInRange(user.id, start, end),
+  // Everything loads at once. Repeating-task copies are only scheduled, never due, so only the
+  // day's list waits on them being filled in (and usually they already exist).
+  const [rows, overdueRows, backlogRows, commitments, goals] = await Promise.all([
+    withRepeatsFilledIn(user.id, start, dayBounds(addDays(date, 14), tz).end, () => tasksInRange(user.id, start, end)),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
       .from(s.tasks)
@@ -46,7 +44,8 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       .where(and(eq(s.tasks.userId, user.id), inArray(s.tasks.status, ["todo", "in_progress", "blocked"]), isNull(s.tasks.scheduledStart), isNull(s.tasks.dueAt)))
       .orderBy(asc(s.tasks.createdAt))
       .limit(15),
-    independent,
+    listSchedules(user.id),
+    goalOptions(user.id),
   ]);
 
   const open = rows.filter((r) => r.task.status !== "done" && r.task.status !== "deferred");

@@ -253,8 +253,18 @@ export async function updateTask(userId: string, prefs: Prefs, id: string, input
 
 export async function setTaskStatus(userId: string, prefs: Prefs, id: string, to: TaskStatus) {
   return db().transaction(async (tx) => {
-    const [t] = await tx.select().from(s.tasks).where(and(eq(s.tasks.id, id), eq(s.tasks.userId, userId))).for("update");
-    if (!t) throw new TaskError("Task not found.");
+    // The task comes with the titles of unfinished tasks it depends on, in the same round trip.
+    // ("tasks"."id" is written out: drizzle leaves single-table columns unqualified.)
+    const [row] = await tx
+      .select({
+        task: s.tasks,
+        openDeps: sql<string[]>`coalesce((select array_agg(d.title) from ${s.taskDependencies} td join ${s.tasks} d on d.id = td.depends_on_task_id where td.task_id = "tasks"."id" and d.status <> 'done'), '{}')`,
+      })
+      .from(s.tasks)
+      .where(and(eq(s.tasks.id, id), eq(s.tasks.userId, userId)))
+      .for("update");
+    if (!row) throw new TaskError("Task not found.");
+    const t = row.task;
     let patch;
     try {
       patch = statusPatch(t.status, to);
@@ -263,13 +273,8 @@ export async function setTaskStatus(userId: string, prefs: Prefs, id: string, to
       throw err;
     }
     if (t.status === to) return t;
-    if (to === "done") {
-      const open = await tx
-        .select({ title: s.tasks.title })
-        .from(s.taskDependencies)
-        .innerJoin(s.tasks, eq(s.tasks.id, s.taskDependencies.dependsOnTaskId))
-        .where(and(eq(s.taskDependencies.taskId, id), ne(s.tasks.status, "done")));
-      if (open.length) throw new TaskError(`Finish ${open.map((o) => `“${o.title}”`).join(", ")} first, or remove the dependency.`);
+    if (to === "done" && row.openDeps.length) {
+      throw new TaskError(`Finish ${row.openDeps.map((title) => `“${title}”`).join(", ")} first, or remove the dependency.`);
     }
     const [u] = await tx.update(s.tasks).set({ ...patch, completedBy: null }).where(eq(s.tasks.id, id)).returning();
     await syncTaskReminders(tx, userId, u!, prefs, undefined);
@@ -594,6 +599,16 @@ export async function syncJointSiblings(tx: Executor, t: s.Task, actorId: string
 }
 
 // ---- recurring tasks
+
+/**
+ * Loads data that includes repeating tasks while their copies for the window are filled in, instead
+ * of waiting for that first. Usually nothing is missing, so the first load is used as is; when copies
+ * were just created, `load` runs again so they show.
+ */
+export async function withRepeatsFilledIn<T>(userId: string, from: Date, to: Date, load: () => Promise<T>): Promise<T> {
+  const [created, first] = await Promise.all([materializeRecurring(userId, from, to), load()]);
+  return created ? load() : first;
+}
 
 /**
  * Create concrete instances of recurring tasks for a window (idempotent: the unique index on

@@ -6,6 +6,7 @@ import * as s from "@/server/db/schema";
 import { applyPlan, createGoal, deleteGoal, getGoalDetail, GoalError, loadGoalForest, recordProgress, updateGoal } from "@/server/services/goals";
 import { getPreferences } from "@/server/services/account";
 import type { GoalInput } from "@/lib/validation/goal";
+import { goalOptions } from "@/server/services/task-view";
 import { makeUser, resetDb } from "./helpers";
 
 beforeEach(resetDb);
@@ -146,5 +147,26 @@ describe("goal hierarchy", () => {
         "UTC",
       ),
     ).rejects.toBeInstanceOf(GoalError);
+  });
+});
+
+describe("goal options for task forms", () => {
+  it("lists open goals with their own milestones and leaves out other people's goals", async () => {
+    const u = await makeUser();
+    const other = await makeUser();
+    const a = await createGoal(u.id, base({ title: "Read 24 books" }));
+    const b = await createGoal(u.id, base({ title: "Run a marathon" }));
+    await createGoal(u.id, base({ title: "Old goal", status: "completed" }));
+    await createGoal(other.id, base({ title: "Someone else's goal" }));
+    await db().insert(s.goalMilestones).values([
+      { userId: u.id, goalId: a.id, title: "First 12" },
+      { userId: u.id, goalId: a.id, title: "All 24" },
+      { userId: u.id, goalId: b.id, title: "Half marathon" },
+    ]);
+    const opts = await goalOptions(u.id);
+    expect(opts.map((o) => o.title).sort()).toEqual(["Read 24 books", "Run a marathon"]);
+    const byTitle = Object.fromEntries(opts.map((o) => [o.title, o.milestones.map((m) => m.title).sort()]));
+    expect(byTitle["Read 24 books"]).toEqual(["All 24", "First 12"]);
+    expect(byTitle["Run a marathon"]).toEqual(["Half marathon"]);
   });
 });

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { celebrate } from "@/components/ui/celebrate";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { AlertTriangle, ArrowRightCircle, Plus, Repeat } from "lucide-react";
 import { Badge, Button, Select, cn } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
@@ -64,9 +64,10 @@ export function TaskRow({
 }) {
   const [pending, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
-  const done = t.status === "done";
+  // The tick shows straight away; it falls back to the saved state if the server refuses.
+  const [done, setDone] = useOptimistic(t.status === "done");
   return (
-    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 py-2", pending && "opacity-60", selection?.checked && "-mx-2 rounded-lg bg-accent-soft/60 px-2")}>
+    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 py-2", pending && "opacity-80", selection?.checked && "-mx-2 rounded-lg bg-accent-soft/60 px-2")}>
       {selection ? (
         <input type="checkbox" className="h-4 w-4" checked={selection.checked} aria-label={`Select ${t.title}`} onChange={(e) => selection.onChange(e.target.checked)} />
       ) : (
@@ -80,6 +81,7 @@ export function TaskRow({
           const checked = e.target.checked;
           if (checked) celebrate(e.currentTarget);
           start(async () => {
+            setDone(checked);
             const r = await setTaskStatusAction(t.id, checked ? "done" : "todo");
             setErr(r.ok ? null : r.error);
           });

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { TaskItem } from "@/components/tasks/task-list";
 import type { GoalOption } from "@/components/tasks/task-form";
@@ -40,34 +40,31 @@ export async function goalOptions(userId: string): Promise<GoalOption[]> {
   const open = inArray(s.goals.status, ["active", "not_started", "on_hold"]);
   // Your own goals plus shared goals you take part in. Written as a union so each half uses its
   // index (an OR across a join made Postgres scan every goal in the database).
-  const ids = () =>
-    unionAll(
-      db().select({ id: s.goals.id }).from(s.goals).where(eq(s.goals.userId, userId)),
-      db()
-        .select({ id: s.goalParticipants.goalId })
-        .from(s.goalParticipants)
-        .where(and(eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active"))),
-    );
-  // Goals and their milestones load at the same time.
-  const [rows, ms] = await Promise.all([
+  const ids = unionAll(
+    db().select({ id: s.goals.id }).from(s.goals).where(eq(s.goals.userId, userId)),
     db()
-      .select({ id: s.goals.id, title: s.goals.title, level: s.goals.level, kind: s.goals.kind, startDate: s.goals.startDate, sortOrder: s.goals.sortOrder })
-      .from(s.goals)
-      .where(and(open, inArray(s.goals.id, ids())))
-      .orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder)),
-    db()
-      .select({ id: s.goalMilestones.id, title: s.goalMilestones.title, goalId: s.goalMilestones.goalId })
-      .from(s.goalMilestones)
-      .innerJoin(s.goals, eq(s.goals.id, s.goalMilestones.goalId))
-      .where(and(open, inArray(s.goals.id, ids()))),
-  ]);
-  const msByGoal = new Map<string, typeof ms>();
-  for (const m of ms) msByGoal.set(m.goalId, [...(msByGoal.get(m.goalId) ?? []), m]);
+      .select({ id: s.goalParticipants.goalId })
+      .from(s.goalParticipants)
+      .where(and(eq(s.goalParticipants.userId, userId), eq(s.goalParticipants.status, "active"))),
+  );
+  // One query: each goal carries its milestones as a JSON list. (The outer column is written out in
+  // full: drizzle leaves columns unqualified in a single-table select, which the subquery would misread.)
+  const rows = await db()
+    .select({
+      id: s.goals.id,
+      title: s.goals.title,
+      level: s.goals.level,
+      kind: s.goals.kind,
+      milestones: sql<{ id: string; title: string; goalId: string }[]>`coalesce((select json_agg(json_build_object('id', m.id, 'title', m.title, 'goalId', m.goal_id)) from ${s.goalMilestones} m where m.goal_id = "goals"."id"), '[]'::json)`,
+    })
+    .from(s.goals)
+    .where(and(open, inArray(s.goals.id, ids)))
+    .orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder));
   return rows.map((g) => ({
     id: g.id,
     title: g.kind === "personal" ? g.title : `${g.title} (shared)`,
     level: g.level,
-    milestones: msByGoal.get(g.id) ?? [],
+    milestones: g.milestones,
   }));
 }
 
