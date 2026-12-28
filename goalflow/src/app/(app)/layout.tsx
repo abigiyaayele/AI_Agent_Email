@@ -3,17 +3,16 @@ import { MobileNav, Sidebar } from "@/components/app-nav";
 import { buttonClass } from "@/components/ui";
 import { logoutAction } from "@/server/actions/auth";
 import { requireAuth } from "@/server/auth/session";
-import { unreadCount } from "@/server/services/reminders";
+import { shellCounts } from "@/server/services/app-shell";
 import { activeSessions } from "@/server/services/timer";
 import { ActiveTimers } from "@/components/timer/active-timer";
 import { serializeSessions } from "@/server/services/timer-view";
 import { NotificationPoller } from "@/components/notification-poller";
 import { AskButton, NotificationsMenu, SearchMenuButton, SuggestionsMenu, TopBar, TopBarProvider } from "@/components/top-bar";
-import { countPendingSuggestions } from "@/server/services/suggestions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user } = await requireAuth();
-  const [unread, running, suggestions] = await Promise.all([unreadCount(user.id), activeSessions(user.id), countPendingSuggestions(user.id)]);
+  const [{ unread, suggestions }, running] = await Promise.all([shellCounts(user.id), activeSessions(user.id)]);
   const footer = (
     <div className="mt-3 border-t border-border pt-3">
       <p className="truncate px-2.5 text-sm font-medium">{user.name || user.email}</p>

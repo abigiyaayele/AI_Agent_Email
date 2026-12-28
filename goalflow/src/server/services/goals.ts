@@ -31,7 +31,7 @@ export type GoalWithProgress = s.Goal & {
 
 /** Load the user's whole goal forest with computed progress (cheap: a person has hundreds of goals at most). */
 export async function loadGoalForest(userId: string, today: string, ex: Executor = db()) {
-  const [goals, milestones, tasks, minutes] = await Promise.all([
+  const [goals, milestones, tasks] = await Promise.all([
     // Shared and couple goals live under Together, with their own loader (services/shared-goals.ts).
     ex.select().from(s.goals).where(and(eq(s.goals.userId, userId), eq(s.goals.kind, "personal"))).orderBy(asc(s.goals.startDate), asc(s.goals.sortOrder), asc(s.goals.createdAt)),
     ex.select().from(s.goalMilestones).where(eq(s.goalMilestones.userId, userId)).orderBy(asc(s.goalMilestones.sortOrder), asc(s.goalMilestones.dueDate)),
@@ -46,14 +46,11 @@ export async function loadGoalForest(userId: string, today: string, ex: Executor
       })
       .from(s.tasks)
       .where(and(eq(s.tasks.userId, userId), isNotNull(s.tasks.goalId))),
-    ex
-      .select({ goalId: s.tasks.goalId, minutes: sql<number>`coalesce(sum(${s.tasks.actualMinutes}), 0)::int` })
-      .from(s.tasks)
-      .where(and(eq(s.tasks.userId, userId), isNotNull(s.tasks.goalId)))
-      .groupBy(s.tasks.goalId),
   ]);
   const progress = computeTreeProgress(goals, milestones, tasks);
-  const directMinutes = new Map(minutes.map((m) => [m.goalId!, m.minutes]));
+  // Time logged per goal, summed from the linked tasks already loaded (no separate query).
+  const directMinutes = new Map<string, number>();
+  for (const t of tasks) directMinutes.set(t.goalId!, (directMinutes.get(t.goalId!) ?? 0) + (t.actualMinutes ?? 0));
   // Effort rolls up: a yearly goal's actual time includes time logged on its descendants' tasks.
   const rolled = new Map<string, number>();
   for (const g of goals) {

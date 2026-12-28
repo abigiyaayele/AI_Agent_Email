@@ -16,7 +16,10 @@ export function db(): DB {
     globalForDb.__goalflowPool ??
     new Pool({
       connectionString: url,
-      max: Number(process.env.DATABASE_POOL_MAX ?? 10),
+      // Pages run many small queries side by side; with too few connections they queue and each
+      // queue step costs a round trip. A transaction pooler (Supabase port 6543, PgBouncer) shares
+      // a few real connections among many clients, so more client connections are cheap there.
+      max: Number(process.env.DATABASE_POOL_MAX ?? (/:6543\//.test(url) || /pgbouncer=true/.test(url) ? 20 : 10)),
       // Opening a connection takes several round trips (TCP, TLS, sign-in), which costs far more
       // than the queries on a page. pg's default closes idle connections after 10 seconds, so a
       // person who paused between clicks paid that cost again on almost every page. Keep them for

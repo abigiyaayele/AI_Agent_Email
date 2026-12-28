@@ -1,10 +1,10 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { getAuth, type AuthContext } from "./session";
+import { getFreshAuth, type AuthContext } from "./session";
 
 /** For route handlers: resolve the user or return a 401 response. */
 export async function apiAuth(): Promise<AuthContext | NextResponse> {
-  const auth = await getAuth();
+  const auth = await getFreshAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return auth;
 }

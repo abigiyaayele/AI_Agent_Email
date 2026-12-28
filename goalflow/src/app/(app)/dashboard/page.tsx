@@ -22,7 +22,7 @@ import { listHabits } from "@/server/services/habits";
 import { loadGoalForest } from "@/server/services/goals";
 import { loadTogetherSummary, TogetherSummary } from "@/components/together/summary";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
-import { materializeRecurring, sortByPriority, tasksInRange, toLoadTask } from "@/server/services/tasks";
+import { sortByPriority, tasksInRange, toLoadTask, withRepeatsFilledIn } from "@/server/services/tasks";
 import { buildTimesheet } from "@/server/services/timesheet";
 
 export const metadata = { title: "Dashboard" };
@@ -37,15 +37,14 @@ export default async function DashboardPage() {
   const today = todayIn(tz, now);
   const { start, end } = dayBounds(today, tz);
   const week = periodContaining("week", today, tz, prefs.weekStartsOn);
-  // Everything that doesn't read tasks starts now, while repeating tasks are filled in.
+  // Everything that doesn't read tasks starts now; the task reads run while repeating tasks are filled in.
   const together = loadTogetherSummary(user.id, today);
   const independent = Promise.all([listSchedules(user.id), goalOptions(user.id), listHabits(user.id, today, prefs.weekStartsOn), getYearVision(user.id, Number(today.slice(0, 4)))]);
   // Both are awaited below; this only stops an early failure from being reported as unhandled.
   together.catch(() => {});
   independent.catch(() => {});
-  await materializeRecurring(user.id, start, dayBounds(addDays(today, 7), tz).end);
-
-  const [rows, overdue, upcoming, forest, sheet, [schedules, goals, habits, vision]] = await Promise.all([
+  const loadTasks = () =>
+    Promise.all([
     tasksInRange(user.id, start, end),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -63,6 +62,9 @@ export default async function DashboardPage() {
       .limit(8),
     loadGoalForest(user.id, today),
     buildTimesheet(user.id, tz, eachDate(week.start, week.end), now),
+    ]);
+  const [[rows, overdue, upcoming, forest, sheet], [schedules, goals, habits, vision]] = await Promise.all([
+    withRepeatsFilledIn(user.id, start, dayBounds(addDays(today, 7), tz).end, loadTasks),
     independent,
   ]);
   const routineOrder = (h: (typeof habits)[number]) => HABIT_ROUTINES.indexOf(h.habit.routine);

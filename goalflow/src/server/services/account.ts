@@ -5,6 +5,7 @@ import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import type { PreferencesSchema, RegisterSchema, ScheduleSchema } from "@/lib/validation/account";
+import { forgetUser } from "@/server/auth/auth-cache";
 import { audit } from "./audit";
 import { syncAllHabitReminders, syncSystemReminders } from "./reminders";
 import { handOverSharedGoals } from "./shared-goals";
@@ -57,11 +58,12 @@ export async function updatePreferences(userId: string, input: z.infer<typeof Pr
     await syncAllHabitReminders(tx, userId, prefs!);
     await audit(tx, userId, "preferences", null, "preferences.updated", { timezone: input.timezone });
     return prefs!;
-  });
+  }).finally(() => forgetUser(userId));
 }
 
 export async function updateProfile(userId: string, name: string) {
   await db().update(s.users).set({ name }).where(eq(s.users.id, userId));
+  forgetUser(userId);
 }
 
 export async function changePassword(userId: string, current: string, next: string) {
@@ -71,6 +73,7 @@ export async function changePassword(userId: string, current: string, next: stri
     await tx.update(s.users).set({ passwordHash: await hashPassword(next) }).where(eq(s.users.id, userId));
     await audit(tx, userId, "user", userId, "password.changed");
   });
+  forgetUser(userId);
 }
 
 // ---- password reset
@@ -122,6 +125,9 @@ export async function resetPassword(token: string, password: string, now = new D
     await tx.delete(s.sessions).where(eq(s.sessions.userId, row.userId));
     await audit(tx, row.userId, "user", row.userId, "password.reset");
     return { userId: row.userId };
+  }).then((r) => {
+    forgetUser(r.userId);
+    return r;
   });
 }
 
@@ -215,4 +221,5 @@ export async function deleteAccount(userId: string, password: string) {
     await handOverSharedGoals(tx, userId);
     await tx.delete(s.users).where(eq(s.users.id, userId));
   });
+  forgetUser(userId);
 }

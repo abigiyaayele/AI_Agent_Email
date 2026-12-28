@@ -126,8 +126,14 @@ export async function listNotes(userId: string, f: NoteFilters = {}) {
     where.push(
       sql`exists (select 1 from ${s.noteTags} nt join ${s.tags} tg on tg.id = nt.tag_id where nt.note_id = ${s.notes.id} and tg.name = ${f.tag})`,
     );
-  const rows = await db()
-    .select({ note: s.notes, goalTitle: s.goals.title, taskTitle: s.tasks.title })
+  // Each note's tags come back in the same query (a subquery), saving a second round trip.
+  return db()
+    .select({
+      note: s.notes,
+      goalTitle: s.goals.title,
+      taskTitle: s.tasks.title,
+      tags: sql<string[]>`coalesce((select array_agg(tg.name order by tg.name) from ${s.noteTags} nt join ${s.tags} tg on tg.id = nt.tag_id where nt.note_id = ${s.notes.id}), '{}')`,
+    })
     .from(s.notes)
     .leftJoin(s.goals, eq(s.goals.id, s.notes.goalId))
     .leftJoin(s.tasks, eq(s.tasks.id, s.notes.taskId))
@@ -138,8 +144,6 @@ export async function listNotes(userId: string, f: NoteFilters = {}) {
       desc(s.notes.updatedAt),
     )
     .limit(f.limit ?? 100);
-  const tagMap = await tagsFor(rows.map((r) => r.note.id));
-  return rows.map((r) => ({ ...r, tags: tagMap.get(r.note.id) ?? [] }));
 }
 
 export async function tagsFor(noteIds: string[]) {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { McpScope } from "@/lib/constants";
 import { rateLimit } from "@/server/auth/rate-limit";
-import { getAuth } from "@/server/auth/session";
+import { getFreshAuth } from "@/server/auth/session";
 import { issuer } from "@/server/oauth/config";
 import {
   approveAuthorization,
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       { status: 403 },
     );
   }
-  const auth = await getAuth();
+  const auth = await getFreshAuth();
   if (!auth) return seeOther(`${issuer()}/login`);
 
   const fd = await req.formData();
