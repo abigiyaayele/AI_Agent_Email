@@ -120,6 +120,13 @@
       "when": 1798444104086,
       "tag": "0018_badges_vision_routines",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798523310530,
+      "tag": "0019_money",
+      "breakpoints": true
     }
   ]
 }

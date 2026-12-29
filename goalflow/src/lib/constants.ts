@@ -258,3 +258,86 @@ export const HABIT_ROUTINE_LABEL: Record<HabitRoutine, { label: string; emoji: s
 
 /** Up to this many tiles on a yearly vision board. */
 export const MAX_VISION_ITEMS = 12;
+
+// ---------------------------------------------------------------- lifestyle: money
+
+/** Currencies people can record money in. The first is the default for new accounts. */
+export const CURRENCIES = ["ETB", "USD", "EUR", "GBP", "KES", "AED", "SAR", "CAD"] as const;
+export type Currency = (typeof CURRENCIES)[number];
+export const CURRENCY_LABEL: Record<Currency, string> = {
+  ETB: "Ethiopian Birr (ETB)",
+  USD: "US Dollar (USD)",
+  EUR: "Euro (EUR)",
+  GBP: "British Pound (GBP)",
+  KES: "Kenyan Shilling (KES)",
+  AED: "UAE Dirham (AED)",
+  SAR: "Saudi Riyal (SAR)",
+  CAD: "Canadian Dollar (CAD)",
+};
+
+export const TXN_KINDS = ["income", "expense"] as const;
+export type TxnKind = (typeof TXN_KINDS)[number];
+
+export const PAYMENT_METHODS = ["cash", "card", "bank_transfer", "mobile_money", "other"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+  cash: "Cash",
+  card: "Card",
+  bank_transfer: "Bank transfer",
+  mobile_money: "Mobile money",
+  other: "Other",
+};
+
+/** The three parts of a 50/30/20-style plan. Every expense category belongs to one of them. */
+export const BUDGET_BUCKETS = ["needs", "wants", "savings"] as const;
+export type BudgetBucket = (typeof BUDGET_BUCKETS)[number];
+export const BUDGET_BUCKET_LABEL: Record<BudgetBucket, string> = { needs: "Needs", wants: "Wants", savings: "Savings & debt" };
+
+/** Ready-made splits of monthly income between needs, wants and savings (percentages). */
+export const BUDGET_METHODS = ["50_30_20", "70_20_10", "60_20_20", "custom", "none"] as const;
+export type BudgetMethod = (typeof BUDGET_METHODS)[number];
+export const BUDGET_METHOD_LABEL: Record<BudgetMethod, string> = {
+  "50_30_20": "50 / 30 / 20",
+  "70_20_10": "70 / 20 / 10",
+  "60_20_20": "60 / 20 / 20",
+  custom: "My own split",
+  none: "No split, category limits only",
+};
+export const BUDGET_METHOD_SPLIT: Record<Exclude<BudgetMethod, "custom" | "none">, Record<BudgetBucket, number>> = {
+  "50_30_20": { needs: 50, wants: 30, savings: 20 },
+  "70_20_10": { needs: 70, wants: 20, savings: 10 },
+  "60_20_20": { needs: 60, wants: 20, savings: 20 },
+};
+
+/** Categories every account starts with. People can rename, recolour, hide or add their own. */
+export const DEFAULT_MONEY_CATEGORIES: { name: string; kind: TxnKind; emoji: string; color: HabitColor; bucket: BudgetBucket | null }[] = [
+  { name: "Salary", kind: "income", emoji: "💼", color: "green", bucket: null },
+  { name: "Freelance income", kind: "income", emoji: "💻", color: "teal", bucket: null },
+  { name: "Other income", kind: "income", emoji: "🎁", color: "sky", bucket: null },
+  { name: "Food and groceries", kind: "expense", emoji: "🛒", color: "orange", bucket: "needs" },
+  { name: "Transportation", kind: "expense", emoji: "🚌", color: "sky", bucket: "needs" },
+  { name: "Rent", kind: "expense", emoji: "🏠", color: "indigo", bucket: "needs" },
+  { name: "Utilities", kind: "expense", emoji: "💡", color: "sun", bucket: "needs" },
+  { name: "Health and fitness", kind: "expense", emoji: "💪", color: "green", bucket: "needs" },
+  { name: "Shopping", kind: "expense", emoji: "🛍️", color: "pink", bucket: "wants" },
+  { name: "Entertainment", kind: "expense", emoji: "🎬", color: "violet", bucket: "wants" },
+  { name: "Family support", kind: "expense", emoji: "❤️", color: "coral", bucket: "needs" },
+  { name: "Education", kind: "expense", emoji: "📚", color: "teal", bucket: "needs" },
+  { name: "Savings", kind: "expense", emoji: "🐷", color: "green", bucket: "savings" },
+  { name: "Other", kind: "expense", emoji: "✨", color: "violet", bucket: "wants" },
+];
+
+export const MONEY_EMOJIS = [
+  "💼", "💻", "🎁", "🛒", "🚌", "🏠", "💡", "💪", "🛍️", "🎬", "❤️", "📚",
+  "🐷", "✨", "☕", "🍽️", "⛽", "📱", "🌐", "💧", "🩺", "✈️", "🎓", "🧾",
+] as const;
+
+/** How a repeating item (a bill, a chore, a shopping run) repeats: every N days, weeks, months or years. */
+export const REPEAT_UNITS = ["day", "week", "month", "year"] as const;
+export type RepeatUnit = (typeof REPEAT_UNITS)[number];
+
+export const SAVINGS_PRIORITIES = ["high", "medium", "low"] as const;
+export type SavingsPriority = (typeof SAVINGS_PRIORITIES)[number];
+
+/** Spending at or above this share of a budget raises a "close to the limit" alert. */
+export const BUDGET_WARN_AT = 0.8;

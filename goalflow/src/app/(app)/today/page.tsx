@@ -14,6 +14,9 @@ import * as s from "@/server/db/schema";
 import { listSchedules } from "@/server/services/account";
 import { goalOptions, toTaskItem } from "@/server/services/task-view";
 import { sortByPriority, tasksInRange, toLoadTask, withRepeatsFilledIn } from "@/server/services/tasks";
+import { billsDueBy } from "@/server/services/money";
+import { BillLine } from "@/components/money/money-bits";
+import { PayBillButton } from "@/components/money/money-client";
 
 export const metadata = { title: "My Day" };
 
@@ -28,7 +31,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
   // Everything loads at once. Repeating-task copies are only scheduled, never due, so only the
   // day's list waits on them being filled in (and usually they already exist).
-  const [rows, overdueRows, backlogRows, commitments, goals] = await Promise.all([
+  const [rows, overdueRows, backlogRows, commitments, goals, bills] = await Promise.all([
     withRepeatsFilledIn(user.id, start, dayBounds(addDays(date, 14), tz).end, () => tasksInRange(user.id, start, end)),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -46,6 +49,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       .limit(15),
     listSchedules(user.id),
     goalOptions(user.id),
+    billsDueBy(user.id, date),
   ]);
 
   const open = rows.filter((r) => r.task.status !== "done" && r.task.status !== "deferred");
@@ -147,6 +151,16 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             <TaskListView items={open.map((r) => toTaskItem(r, tz, now))} tomorrow={tomorrow} empty={<p className="py-2 text-sm text-muted">No open tasks today.</p>} />
             {unscheduledToday.length ? <p className="mt-2 text-xs text-muted">{unscheduledToday.length} of these have no start time; drag them onto the calendar to schedule.</p> : null}
           </Card>
+          {bills.length ? (
+            <Card className="pop-green">
+              <CardHeader title="💰 Bills to pay" subtitle="From Money & Budgeting. Marking one paid records the expense." />
+              <ul className="divide-y divide-border">
+                {bills.map((b) => (
+                  <BillLine key={b.id} b={b} today={today} actions={<PayBillButton id={b.id} name={b.name} amount={b.amount} currency={b.currency} today={today} paymentMethod={b.paymentMethod} />} />
+                ))}
+              </ul>
+            </Card>
+          ) : null}
           {overdueRows.length ? (
             <Card className="border-danger/40">
               <CardHeader title="Overdue" action={<CarryAllButton ids={overdueRows.map((r) => r.task.id)} to={date} label="Plan all for this day" />} />

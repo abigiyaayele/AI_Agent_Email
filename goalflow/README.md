@@ -68,6 +68,12 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
 - **Analytics and assistant:** focus vs. plan, completion trend, estimate accuracy, goal history
   with drill-down; a rules-based assistant that always works, plus optional AI advice whose
   suggestions are validated and applied only after you approve them.
+- **Lifestyle → Money & Budgeting:** income and expenses in ETB, USD and other currencies (your own
+  exchange rates), customisable categories, day/week/month/year views with filters and "where most of
+  it went"; monthly category limits with 50/30/20, 70/20/10, 60/20/20 or your own split, optional
+  carry-over and alerts at 80% and over; savings goals with a monthly plan that can join the Goal
+  Hierarchy; recurring bills on any schedule (every N days, weeks, months or years) with reminders,
+  "mark paid" and a My Day card. Household and Travel follow in later releases.
 - **Account:** sessions with rate limiting, every query scoped to the signed-in user, JSON export
   and account deletion. Installable as a PWA with an offline page.
 

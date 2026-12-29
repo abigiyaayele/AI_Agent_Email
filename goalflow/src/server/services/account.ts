@@ -178,6 +178,14 @@ export async function exportUserData(userId: string) {
       d.select().from(s.yearVisions).where(eq(s.yearVisions.userId, userId)),
     ]);
   const sharedGoalMemberships = await d.select().from(s.goalParticipants).where(eq(s.goalParticipants.userId, userId));
+  const [moneySettings, moneyCategories, moneyTransactions, moneyBudgets, savingsGoals, bills] = await Promise.all([
+    d.select().from(s.moneySettings).where(eq(s.moneySettings.userId, userId)),
+    d.select().from(s.moneyCategories).where(eq(s.moneyCategories.userId, userId)),
+    d.select().from(s.moneyTransactions).where(eq(s.moneyTransactions.userId, userId)),
+    d.select().from(s.moneyBudgets).where(eq(s.moneyBudgets.userId, userId)),
+    d.select().from(s.savingsGoals).where(eq(s.savingsGoals.userId, userId)),
+    d.select().from(s.bills).where(eq(s.bills.userId, userId)),
+  ]);
   const noteTags = await d
     .select({ noteId: s.noteTags.noteId, tagId: s.noteTags.tagId })
     .from(s.noteTags)
@@ -209,6 +217,7 @@ export async function exportUserData(userId: string) {
     suggestions,
     yearVisions,
     sharedGoalMemberships,
+    money: { settings: moneySettings[0] ?? null, categories: moneyCategories, transactions: moneyTransactions, budgets: moneyBudgets, savingsGoals, bills },
   };
 }
 
