@@ -420,3 +420,48 @@ export type Priority3 = (typeof PRIORITY3)[number];
 
 export const HOUSEHOLD_ROLES = ["owner", "member"] as const;
 export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
+
+// ---------------------------------------------------------------- lifestyle: travel
+
+export const DESTINATION_STATUSES = ["dream", "planning", "booked", "visited"] as const;
+export type DestinationStatus = (typeof DESTINATION_STATUSES)[number];
+export const DESTINATION_STATUS_LABEL: Record<DestinationStatus, { label: string; tone: "violet" | "sky" | "orange" | "green" }> = {
+  dream: { label: "Dream", tone: "violet" },
+  planning: { label: "Planning", tone: "sky" },
+  booked: { label: "Booked", tone: "orange" },
+  visited: { label: "Visited", tone: "green" },
+};
+export const TRAVEL_EMOJIS = ["✈️", "🏝️", "🏔️", "🏙️", "🏛️", "🏜️", "🌋", "🗼", "🕌", "⛩️", "🦁", "🌊", "🚂", "🚗", "⛺", "🎿"];
+
+/** What a trip's checklist line is: a plan for a day, something to pack, a document to sort, or a booking. */
+export const TRIP_ITEM_KINDS = ["plan", "pack", "doc", "booking"] as const;
+export type TripItemKind = (typeof TRIP_ITEM_KINDS)[number];
+
+export const PACK_CATEGORIES = ["clothes", "toiletries", "documents", "electronics", "health", "other"] as const;
+export type PackCategory = (typeof PACK_CATEGORIES)[number];
+export const PACK_CATEGORY_LABEL: Record<PackCategory, string> = { clothes: "👕 Clothes", toiletries: "🧴 Toiletries", documents: "🛂 Documents", electronics: "🔌 Electronics", health: "💊 Health", other: "🎒 Other" };
+
+export const DOC_KINDS = ["passport", "visa", "ticket", "booking", "insurance", "id", "other"] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+export const DOC_KIND_LABEL: Record<DocKind, string> = { passport: "🛂 Passport", visa: "📄 Visa", ticket: "🎫 Ticket", booking: "🏨 Booking", insurance: "🛡️ Insurance", id: "🪪 ID card", other: "📎 Other" };
+
+export const BOOKING_KINDS = ["flight", "stay", "transport", "activity", "food", "other"] as const;
+export type BookingKind = (typeof BOOKING_KINDS)[number];
+export const BOOKING_KIND_LABEL: Record<BookingKind, string> = { flight: "✈️ Flight", stay: "🏨 Stay", transport: "🚕 Transport", activity: "🎟️ Activity", food: "🍽️ Food", other: "📌 Other" };
+
+/** A starting packing list, by trip length, that people tick or remove. */
+export const PACKING_PRESET: { title: string; category: PackCategory }[] = [
+  { title: "Passport or ID", category: "documents" },
+  { title: "Tickets and bookings", category: "documents" },
+  { title: "Phone charger", category: "electronics" },
+  { title: "Power bank", category: "electronics" },
+  { title: "Travel adapter", category: "electronics" },
+  { title: "Toothbrush and toothpaste", category: "toiletries" },
+  { title: "Sunscreen", category: "toiletries" },
+  { title: "Medicines", category: "health" },
+  { title: "Underwear and socks", category: "clothes" },
+  { title: "T-shirts", category: "clothes" },
+  { title: "Comfortable shoes", category: "clothes" },
+  { title: "Light jacket", category: "clothes" },
+  { title: "Reusable water bottle", category: "other" },
+];

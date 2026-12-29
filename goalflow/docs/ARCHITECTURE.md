@@ -217,6 +217,20 @@ works as the database: paste its connection string) with **built-in session auth
   (`chore:<id>:<date>:<user>`) and low-stock alerts (`stock:<id>:<last bought>:<user>`). My Day shows
   the chores due, yours first; the data export includes the household.
 
+- **Lifestyle: Travel** (`src/server/services/travel.ts`, `/lifestyle/travel/*`, migration
+  `0021_travel.sql`): `travel_destinations` (dream, planning, booked or visited; a photo link, best
+  time, rough cost, an optional savings goal), `trips` (dates, travellers, currency, budget, an
+  optional savings goal, cancelled) and `trip_items` (one table for the day-by-day plan, bookings,
+  packing and documents, by `kind`). Both are owned by one person and can be shared with their
+  household (`household_id`); RLS allows the owner or a household member, and `trip_items` follow
+  their trip through `goalflow_can_see_trip()`. Only the owner can unshare or delete. Trip expenses are
+  ordinary `money_transactions` with a `trip_id`, in each person's own Travel category; a trip's
+  spending adds up everyone's linked expenses in the trip currency using the viewer's exchange rates
+  (currencies without a rate are listed separately). A trip that has ended marks its destination
+  visited. `runTravelJobs` (with the shared-goal jobs) reminds a week and a day before a trip
+  (`trip:<id>:<days>:<user>`), naming documents that expire too soon (passports need six months after
+  the return). My Day shows a trip within a week with that day's plans.
+
 ## Data model
 
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,

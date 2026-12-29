@@ -20,6 +20,8 @@ import { PayBillButton } from "@/components/money/money-client";
 import { choresDueBy } from "@/server/services/household";
 import { ChoreLine, peopleOf } from "@/components/household/household-bits";
 import { ChoreCheck } from "@/components/household/chore-check";
+import { travelForDay } from "@/server/services/travel";
+import { tripCountdown } from "@/lib/domain/travel";
 
 export const metadata = { title: "My Day" };
 
@@ -34,7 +36,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
   // Everything loads at once. Repeating-task copies are only scheduled, never due, so only the
   // day's list waits on them being filled in (and usually they already exist).
-  const [rows, overdueRows, backlogRows, commitments, goals, bills, home] = await Promise.all([
+  const [rows, overdueRows, backlogRows, commitments, goals, bills, home, travel] = await Promise.all([
     withRepeatsFilledIn(user.id, start, dayBounds(addDays(date, 14), tz).end, () => tasksInRange(user.id, start, end)),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -54,6 +56,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     goalOptions(user.id),
     billsDueBy(user.id, date),
     choresDueBy(user.id, date),
+    travelForDay(user.id, date),
   ]);
 
   const open = rows.filter((r) => r.task.status !== "done" && r.task.status !== "deferred");
@@ -163,6 +166,28 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                   <BillLine key={b.id} b={b} today={today} actions={<PayBillButton id={b.id} name={b.name} amount={b.amount} currency={b.currency} today={today} paymentMethod={b.paymentMethod} />} />
                 ))}
               </ul>
+            </Card>
+          ) : null}
+          {travel ? (
+            <Card className="hero-wash">
+              <CardHeader
+                title={`${travel.trip.emoji} ${travel.trip.title}`}
+                subtitle={`${tripCountdown(travel.trip, date)} · ${travel.ready.pct}% ready${travel.phase === "upcoming" && travel.ready.total > travel.ready.done ? ` · ${travel.ready.total - travel.ready.done} things left to pack, book or sort` : ""}`}
+                action={<LinkButton size="sm" variant="ghost" href={`/lifestyle/travel/trips/${travel.trip.id}`}>Trip plan</LinkButton>}
+              />
+              {travel.plans.length ? (
+                <ul className="space-y-1 text-sm">
+                  {travel.plans.map((p) => (
+                    <li key={p.id} className="flex gap-2">
+                      <span className="w-12 shrink-0 text-muted tabular-nums">{p.time ?? ""}</span>
+                      <span className={p.done ? "text-muted line-through" : ""}>{p.title}</span>
+                      {p.location ? <span className="text-muted">· {p.location}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : travel.phase === "ongoing" ? (
+                <p className="text-sm text-muted">Nothing planned today. Enjoy it.</p>
+              ) : null}
             </Card>
           ) : null}
           {home?.chores.length ? (

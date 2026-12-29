@@ -80,7 +80,12 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
   minutes; shopping lists with prices, repeating lists that make themselves, and "finish shopping"
   that tops up the inventory and can record the expense in Money & Budgeting; an inventory with
   minimums and low-stock alerts; household spending by week, month and year against area budgets.
-  Today's chores show on My Day. Travel follows in a later release.
+  Today's chores show on My Day.
+- **Lifestyle → Travel:** dream destinations as picture cards (dream, planning, booked, visited)
+  with the best time to go and a rough cost; trips with a day-by-day plan, bookings, a packing list
+  and documents with expiry checks; a trip budget that planned costs and real expenses (recorded in
+  Money & Budgeting under Travel, in any currency) count against; savings goals for a place or trip;
+  sharing with your household; reminders a week and a day before, and the trip on My Day.
 - **Account:** sessions with rate limiting, every query scoped to the signed-in user, JSON export
   and account deletion. Installable as a PWA with an offline page.
 

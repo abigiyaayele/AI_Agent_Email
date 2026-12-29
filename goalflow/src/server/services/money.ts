@@ -156,7 +156,7 @@ export async function listTransactions(userId: string, f: TxnFilter = {}) {
     .limit(f.limit ?? 1000);
 }
 
-export async function createTransaction(userId: string, input: TransactionInput, extra: { billId?: string; savingsGoalId?: string } = {}, ex?: Executor) {
+export async function createTransaction(userId: string, input: TransactionInput, extra: { billId?: string; savingsGoalId?: string; tripId?: string } = {}, ex?: Executor) {
   await moneySetup(userId);
   const run = async (tx: Executor) => {
     await assertCategory(tx, userId, input.categoryId, input.kind);
