@@ -894,13 +894,6 @@ async function notify(userId: string, fireKey: string, title: string, body: stri
   return 1;
 }
 
-/** Whether anyone else is in the person's household (for showing names in My Day). */
-export function isShared(ctx: HouseholdCtx) {
-  return ctx.members.some((m) => m.userId && m.id !== ctx.me.id);
-}
-
-
-
 /** The person's household and everything in it, for their data export (invite secrets left out). */
 export async function exportHousehold(userId: string) {
   const ctx = await myHousehold(userId);

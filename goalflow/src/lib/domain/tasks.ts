@@ -80,10 +80,6 @@ export function isOverdue(t: { status: TaskStatus; dueAt: Date | null }, now: Da
   return t.status !== "done" && t.status !== "deferred" && t.dueAt !== null && t.dueAt < now;
 }
 
-export function minutesBetween(a: Date, b: Date) {
-  return Math.round((b.getTime() - a.getTime()) / 60_000);
-}
-
 /** Parse `<input type="datetime-local">` value (local wall clock) into an instant in the user's zone. */
 export function parseLocalDateTime(value: string | null | undefined, tz: string): Date | null {
   if (!value) return null;

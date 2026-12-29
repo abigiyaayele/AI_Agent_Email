@@ -19,7 +19,7 @@ import {
   type ApplyPlan,
   type PlanPreferences,
 } from "@/lib/validation/goal";
-import { addItem, deleteItem, recalculatePlan, setItemFinished, setItemProgress, updateItem, type RecalcResult } from "@/server/services/plan";
+import { addItem, deleteItem, recalculatePlan, setItemFinished, setItemProgress, type RecalcResult } from "@/server/services/plan";
 import { requireAuth } from "@/server/auth/session";
 import { refinePlanWithAi } from "@/server/ai/planning";
 import { acceptSuggestion, createSuggestion, dismissSuggestion, draftToApplyPlan, SuggestionError } from "@/server/services/suggestions";
@@ -203,19 +203,6 @@ export async function addItemAction(goalId: string, _prev: unknown, fd: FormData
   }
   revalidatePath("/goals", "layout");
   return { ok: true, message: "Added." };
-}
-
-export async function updateItemAction(itemId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {
-  const { user } = await requireAuth();
-  const parsed = ItemSchema.safeParse(formToObject(fd));
-  if (!parsed.success) return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
-  try {
-    await updateItem(user.id, id.parse(itemId), parsed.data);
-  } catch (err) {
-    return goalError(err);
-  }
-  revalidatePath("/goals", "layout");
-  return { ok: true, message: "Saved." };
 }
 
 export async function setItemProgressAction(itemId: string, _prev: unknown, fd: FormData): Promise<ActionResult> {

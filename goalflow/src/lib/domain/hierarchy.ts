@@ -75,15 +75,3 @@ export function descendantIds(goals: Node[], rootId: string): Set<string> {
   return out;
 }
 
-/** Chain from the root down to (and including) the given goal. */
-export function ancestry<T extends Node>(goals: T[], id: string): T[] {
-  const byId = new Map(goals.map((g) => [g.id, g]));
-  const chain: T[] = [];
-  let cur = byId.get(id);
-  let guard = 0;
-  while (cur && guard++ < 100) {
-    chain.unshift(cur);
-    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-  }
-  return chain;
-}
