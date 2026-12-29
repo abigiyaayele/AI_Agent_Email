@@ -8,6 +8,7 @@ import { commitmentsOn, overlappingPairs } from "@/lib/domain/scheduling";
 import { requireAuth } from "@/server/auth/session";
 import { listSchedules } from "@/server/services/account";
 import { goalOptions } from "@/server/services/task-view";
+import { lifestyleCalendar } from "@/server/services/lifestyle";
 import { tasksInRange, withRepeatsFilledIn } from "@/server/services/tasks";
 
 export const metadata = { title: "Calendar" };
@@ -40,10 +41,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const to = periodContaining("day", gridEnd, tz).endExclusive;
 
   // Everything loads at once; the tasks are read again only if repeating copies were just created.
-  const [rows, schedules, goals] = await Promise.all([
+  const [rows, schedules, goals, lifestyle] = await Promise.all([
     withRepeatsFilledIn(user.id, from, to, () => tasksInRange(user.id, from, to)),
     listSchedules(user.id),
     goalOptions(user.id),
+    lifestyleCalendar(user.id, gridStart, gridEnd, today),
   ]);
   const dates = eachDate(gridStart, gridEnd);
   const prev = shiftPeriod(period, -1, tz, prefs.weekStartsOn).start;
@@ -93,11 +95,29 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       items.push({ id: c.id, title: c.label, date: d, startMin, endMin, timeLabel: `${formatInstant(c.start, tz, "HH:mm")}–${formatInstant(c.end, tz, "HH:mm")}`, status: "todo", priority: "medium", kind: "commitment" });
     }
   }
-  // Flag overlaps between open timed items on the same day.
+  for (const l of lifestyle) {
+    // Chores are "do by" times, so they sit in the Due row; trip plans with a time get a block.
+    const timed = l.source === "trip_plan" && l.time;
+    const startMin = timed ? Number(l.time!.slice(0, 2)) * 60 + Number(l.time!.slice(3, 5)) : null;
+    items.push({
+      id: l.id,
+      title: l.title,
+      date: l.date,
+      startMin,
+      endMin: startMin === null ? null : Math.min(24 * 60, startMin + (l.minutes ?? 60)),
+      timeLabel: l.label,
+      status: "todo",
+      priority: "medium",
+      kind: "lifestyle",
+      href: l.href,
+      tone: l.tone,
+    });
+  }
+  // Flag overlaps between open timed tasks and commitments on the same day.
   const conflictIds = new Set<string>();
   for (const d of dates) {
     const sameDay = items
-      .filter((i) => i.date === d && i.startMin !== null && i.status !== "done")
+      .filter((i) => i.date === d && i.startMin !== null && i.status !== "done" && i.kind !== "lifestyle")
       .map((i) => ({ id: i.id, label: i.title, start: new Date(i.startMin! * 60_000), end: new Date(i.endMin! * 60_000) }));
     for (const [a, b] of overlappingPairs(sameDay)) {
       conflictIds.add(a.id);
@@ -165,18 +185,19 @@ function DayView({ date, tz, items, fromHour, toHour }: { date: string; tz: stri
       kind: i.kind,
       status: i.status,
       conflict: i.conflict,
-      href: i.kind === "task" ? `/tasks/${i.id}` : undefined,
+      href: i.kind === "task" ? `/tasks/${i.id}` : i.href,
+      tone: i.tone,
     }));
   const due = items.filter((i) => i.date === date && i.startMin === null);
   return (
     <div className="space-y-3">
       {due.length ? (
         <div>
-          <p className="mb-1 text-xs font-medium text-muted">Due today (no start time)</p>
+          <p className="mb-1 text-xs font-medium text-muted">Due today, chores, bills and trips (no start time)</p>
           <ul className="flex flex-wrap gap-1.5">
             {due.map((i) => (
               <li key={i.id}>
-                <Link href={`/tasks/${i.id}`} className={cn("rounded border border-border px-2 py-0.5 text-sm hover:bg-surface-2", i.status === "done" && "line-through opacity-60")}>
+                <Link href={i.href ?? `/tasks/${i.id}`} className={cn("rounded border px-2 py-0.5 text-sm hover:bg-surface-2", i.kind === "lifestyle" ? cn("goal-tint border-transparent", `pop-${i.tone ?? "sky"}`) : "border-border", i.status === "done" && "line-through text-muted")}>
                   {i.title} <span className="text-xs text-muted">{i.timeLabel}</span>
                 </Link>
               </li>
@@ -206,19 +227,31 @@ function MonthView({ days, items, monthStart, monthEnd }: { days: CalDay[]; item
       <div className="grid grid-cols-7">
         {days.map((d) => {
           const dayItems = items.filter((i) => i.date === d.date && i.kind === "task");
+          const life = items.filter((i) => i.date === d.date && i.kind === "lifestyle");
+          const trip = life.find((i) => i.id.startsWith("trip:"));
+          const bills = life.filter((i) => i.id.startsWith("bill:")).length;
+          const chores = life.filter((i) => i.id.startsWith("chore:")).length;
           const inMonth = d.date >= monthStart && d.date <= monthEnd;
           const open = dayItems.filter((i) => i.status !== "done").length;
           return (
             <Link
               key={d.date}
               href={`/today?date=${d.date}`}
-              className={cn("min-h-16 border-b border-l border-border p-1 text-left hover:bg-surface-2 sm:min-h-24", !inMonth && "opacity-45", !d.working && "bg-surface-2/40")}
-              aria-label={`${formatDate(d.date, "cccc d LLLL")}: ${dayItems.length} tasks`}
+              className={cn("min-h-16 border-b border-l border-border p-1 text-left hover:bg-surface-2 sm:min-h-24", !inMonth && "text-muted", !d.working && "bg-surface-2/40")}
+              aria-label={`${formatDate(d.date, "cccc d LLLL")}: ${dayItems.length} tasks${chores ? `, ${chores} chores` : ""}${bills ? `, ${bills} bills due` : ""}${trip ? `, ${trip.title.replace(/^\S+\s/, "")}` : ""}`}
             >
-              <span className={cn("inline-flex h-6 w-6 items-center justify-center rounded-full text-xs", d.isToday && "bg-accent text-accent-fg")}>{Number(d.date.slice(8))}</span>
+              <span className="flex items-center gap-1">
+                <span className={cn("inline-flex h-6 w-6 items-center justify-center rounded-full text-xs", d.isToday && "bg-accent text-accent-fg")}>{Number(d.date.slice(8))}</span>
+                <span className="text-[11px]" aria-hidden>
+                  {trip ? trip.title.split(" ")[0] : ""}
+                  {bills ? "🧾" : ""}
+                  {chores ? "🧹" : ""}
+                </span>
+              </span>
+              {trip ? <span className="pop-indigo goal-tint mb-0.5 hidden truncate rounded px-1 text-[11px] sm:block">{trip.title.replace(/^\S+\s/, "")}</span> : null}
               <ul className="hidden space-y-0.5 sm:block">
                 {dayItems.slice(0, 3).map((i) => (
-                  <li key={i.id} className={cn("truncate rounded bg-accent-soft px-1 text-[11px]", i.status === "done" && "line-through opacity-60", i.conflict && "text-danger")}>
+                  <li key={i.id} className={cn("truncate rounded bg-accent-soft px-1 text-[11px]", i.status === "done" && "line-through text-muted", i.conflict && "text-danger")}>
                     {i.title}
                   </li>
                 ))}

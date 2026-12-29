@@ -221,3 +221,10 @@ export async function restockAction(ids: string[] | "low"): Promise<ActionResult
   return runData(() => hh.restockToList(c.userId, parsed, c.today), "Added to your shopping list.");
 }
 
+
+export async function trackChoreAsHabitAction(choreId: string): Promise<ActionResult> {
+  const c = await ctx();
+  const r = await run(() => hh.trackChoreAsHabit(c.userId, id.parse(choreId), c.today), "Now a habit. Ticking the chore off checks it in.");
+  if (r.ok) revalidatePath("/habits");
+  return r;
+}

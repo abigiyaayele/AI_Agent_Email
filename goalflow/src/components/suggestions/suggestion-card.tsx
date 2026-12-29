@@ -3,11 +3,12 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui";
 import { formatMinutes } from "@/lib/domain/timer";
 import type { AiSuggestion } from "@/server/db/schema";
-import { habitCheckinPayload, schedulePayload, tasksPayload } from "@/server/services/suggestions";
+import { formatMoney } from "@/lib/domain/money";
+import { habitCheckinPayload, lifestylePayload, schedulePayload, tasksPayload } from "@/server/services/suggestions";
 import { SuggestionActions } from "./suggestion-actions";
 
 /**
- * A pending proposal (new tasks, a day plan, a reschedule or a habit check-in) with Accept and
+ * A pending proposal (new tasks, a day plan, a reschedule, a habit check-in or a Lifestyle change) with Accept and
  * Dismiss. Shown in the chat and on the Suggestions page. Goal plans have their own review page.
  */
 export function SuggestionCard({ row, stay = false }: { row: AiSuggestion; stay?: boolean }) {
@@ -84,6 +85,79 @@ export function SuggestionCard({ row, stay = false }: { row: AiSuggestion; stay?
           )}
         </p>
       );
+    } else if (row.kind === "lifestyle") {
+      const p = lifestylePayload(row);
+      const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      body =
+        p.action === "money" ? (
+          <p className="mt-2 text-sm">
+            Record {p.kind === "income" ? "income of" : "an expense of"} <span className="font-medium">{formatMoney(p.amount, p.currency)}</span>
+            {p.title ? <> for “{p.title}”</> : null}
+            {p.categoryName ? <> under {p.categoryName}</> : null} on {p.date}.
+          </p>
+        ) : p.action === "chore" ? (
+          <p className="mt-2 text-sm">
+            Add the chore <span className="font-medium">{p.title}</span>,{" "}
+            {p.repeat === "none" ? `on ${p.startDate}` : p.repeat === "day" ? "every day" : p.repeat === "week" ? `every week${p.weekdays.length ? ` on ${p.weekdays.map((d) => DAYS[d - 1]).join(", ")}` : ""}` : "every month"}
+            {p.dueTime ? ` by ${p.dueTime}` : ""}
+            {p.assigneeName ? `, for ${p.assigneeName}` : ""}.
+          </p>
+        ) : p.action === "budget" ? (
+          <div className="mt-2 text-sm">
+            <p>
+              Set a monthly income of <span className="font-medium">{formatMoney(p.monthlyIncome, p.currency)}</span> with the {p.method.replace(/_/g, "/")} method, and set this month&apos;s category limits from it:
+            </p>
+            <p className="text-muted">
+              Needs {formatMoney(p.split.needs, p.currency)} · Wants {formatMoney(p.split.wants, p.currency)} · Savings {formatMoney(p.split.savings, p.currency)}
+            </p>
+          </div>
+        ) : p.action === "savings" ? (
+          <p className="mt-2 text-sm">
+            Start a savings goal <span className="font-medium">{p.emoji} {p.name}</span> for {formatMoney(p.targetAmount, p.currency)}
+            {p.targetDate ? ` by ${p.targetDate}` : ""}
+            {p.monthlyContribution ? `, putting aside ${formatMoney(p.monthlyContribution, p.currency)} a month` : ""}.
+          </p>
+        ) : p.action === "chores" ? (
+          <div className="mt-2 text-sm">
+            <p>
+              Add <span className="font-medium">{p.name}</span> from {p.startDate}:
+            </p>
+            <ul className="mt-1 space-y-0.5 text-muted">
+              {p.chores.map((c, i) => (
+                <li key={i}>
+                  {c.title}: {c.repeat === "day" ? (c.every === 1 ? "every day" : `every ${c.every} days`) : c.repeat === "week" ? `${c.every === 1 ? "every week" : `every ${c.every} weeks`}${c.weekdays.length ? ` on ${c.weekdays.map((d) => DAYS[d - 1]).join(", ")}` : ""}` : c.every === 1 ? "every month" : `every ${c.every} months`}
+                  {c.assigneeName ? ` · ${c.assigneeName}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : p.action === "trip" ? (
+          <div className="mt-2 text-sm">
+            <p>
+              Plan <span className="font-medium">{p.emoji} {p.title}</span>, {p.startDate} to {p.endDate}
+              {p.budget ? `, budget ${formatMoney(p.budget, p.currency)}` : ""}
+              {p.packing ? ", with a starter packing list" : ""}.
+            </p>
+            {p.plans.length ? (
+              <ul className="mt-1 space-y-0.5 text-muted">
+                {p.plans.map((x, i) => (
+                  <li key={i}>
+                    {x.date}
+                    {x.time ? ` ${x.time}` : ""}: {x.title}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : (
+          <div className="mt-2 text-sm">
+            <p>
+              Add to <span className="font-medium">{p.listName}</span>
+              {p.listId ? "" : " (a new list)"}:
+            </p>
+            <p className="text-muted">{p.items.map((i) => (i.unit ? `${i.quantity} ${i.unit} ${i.name}` : i.quantity !== 1 ? `${i.quantity} × ${i.name}` : i.name)).join(", ")}</p>
+          </div>
+        );
     } else {
       return null;
     }

@@ -99,7 +99,7 @@ export function ChatComposer({
           maxLength={4000}
           value={text}
           disabled={pending}
-          placeholder="Ask about your day, or describe tasks to add…"
+          placeholder="Ask about your day, money, home or trips, or describe what to add…"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

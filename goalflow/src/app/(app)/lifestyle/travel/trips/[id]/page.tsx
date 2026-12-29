@@ -7,10 +7,13 @@ import {
   DeleteItemButton,
   DeleteTripButton,
   ItemTick,
+  LeaveTripButton,
   PackingPresetButton,
+  RemoveFriendButton,
   SaveForButton,
   TripButton,
   TripExpenseButton,
+  TripInviteBox,
   TripItemButton,
   type ItemValues,
 } from "@/components/travel/travel-client";
@@ -19,11 +22,15 @@ import { BOOKING_KIND_LABEL, DOC_KIND_LABEL, PACK_CATEGORIES, PACK_CATEGORY_LABE
 import { formatMoney } from "@/lib/domain/money";
 import { formatDate, todayIn } from "@/lib/domain/periods";
 import { tripCountdown, tripDates as eachTripDate, tripLength } from "@/lib/domain/travel";
+import { env } from "@/lib/env";
+import { PersonDot } from "@/components/household/person-dot";
 import { requireAuth } from "@/server/auth/session";
 import type * as s from "@/server/db/schema";
 import { TravelError, listDestinations, tripDetail } from "@/server/services/travel";
 
 export const metadata = { title: "Trip · Travel" };
+
+const FRIEND_COLORS = ["orange", "teal", "pink", "green", "sky"] as const;
 
 const values = (i: s.TripItem): ItemValues => ({ id: i.id, kind: i.kind, title: i.title, category: i.category, date: i.date, time: i.time, location: i.location, cost: i.cost, expiresOn: i.expiresOn, done: i.done, notes: i.notes });
 
@@ -48,6 +55,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
   const warnBy = new Map(t.warnings.map((w) => [w.item.id, w.warning]));
   const len = tripLength(trip);
   const unconverted = Object.entries(t.unconverted);
+  const origin = env().APP_URL.replace(/\/$/, "");
 
   return (
     <div className="space-y-5">
@@ -71,6 +79,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
             <span className="inline-flex items-center gap-1">
               <Users size={13} aria-hidden /> {trip.travelers} {trip.travelers === 1 ? "traveller" : "travellers"}
               {trip.householdId ? " · shared with your household" : ""}
+              {t.people.friends.length ? ` · ${t.people.friends.length} friend${t.people.friends.length === 1 ? "" : "s"} joined` : ""}
             </span>
             <Badge tone={t.phase === "ongoing" ? "accent" : t.phase === "cancelled" ? "danger" : "neutral"}>{tripCountdown(trip, today)}</Badge>
           </span>
@@ -201,6 +210,34 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
         </div>
 
         <aside className="space-y-5">
+          <Card>
+            <CardHeader title="Travelling together" subtitle={t.people.friends.length ? undefined : "Invite friends to plan this trip with you."} />
+            <ul className="space-y-2 text-sm">
+              <li className="flex items-center gap-2">
+                <PersonDot p={{ name: t.people.owner.name, color: "indigo" }} />
+                <span className="flex-1">{t.people.owner.userId === user.id ? "You" : t.people.owner.name}</span>
+                <Badge>Planner</Badge>
+              </li>
+              {t.people.friends.map((f, n) => (
+                <li key={f.userId} className="flex items-center gap-2">
+                  <PersonDot p={{ name: f.name, color: FRIEND_COLORS[n % FRIEND_COLORS.length]! }} />
+                  <span className="flex-1">{f.userId === user.id ? "You" : f.name}</span>
+                  {t.mine ? <RemoveFriendButton tripId={trip.id} userId={f.userId} name={f.name} /> : null}
+                </li>
+              ))}
+            </ul>
+            {t.phase !== "done" && t.phase !== "cancelled" ? (
+              <div className="mt-4">
+                <TripInviteBox tripId={trip.id} origin={origin} title={trip.title} />
+              </div>
+            ) : null}
+            {t.joined ? (
+              <div className="mt-3">
+                <LeaveTripButton tripId={trip.id} />
+              </div>
+            ) : null}
+          </Card>
+
           <Card>
             <CardHeader title="Budget" />
             <dl className="space-y-2 text-sm">

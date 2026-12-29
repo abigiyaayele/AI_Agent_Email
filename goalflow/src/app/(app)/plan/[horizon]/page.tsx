@@ -15,6 +15,8 @@ import { titleCase } from "@/lib/format";
 import { saveReflectionAction } from "@/server/actions/reviews";
 import { requireAuth } from "@/server/auth/session";
 import { periodReview } from "@/server/services/reviews";
+import { lifestyleSummary } from "@/server/services/lifestyle";
+import { LifestyleProgress } from "@/components/lifestyle/lifestyle-progress";
 import { toLoadTask } from "@/server/services/tasks";
 import { getYearVision } from "@/server/services/vision";
 import { YearVision } from "@/components/vision/year-vision";
@@ -55,6 +57,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
   const [r, vision] = await Promise.all([periodReview(user.id, prefs, type, date), type === "year" ? getYearVision(user.id, Number(date.slice(0, 4))) : Promise.resolve(null)]);
   const { period, metrics: m, prevMetrics: pm, report } = r;
+  const life = await lifestyleSummary(user.id, period.start, period.end, today);
   const next = shiftPeriod(period, 1, tz, prefs.weekStartsOn);
   const prevStart = shiftPeriod(period, -1, tz, prefs.weekStartsOn).start;
   const isCurrent = today >= period.start && today <= period.end;
@@ -229,6 +232,8 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
             <CardHeader title={type === "day" ? "Daily summary" : "Summary"} subtitle="What got done, what didn't, and where the time went." />
             <SummaryCard periodType={type} date={period.start} initial={report?.summary ?? ""} initialSource={report?.summarySource ?? "none"} aiEnabled={features().ai} />
           </Card>
+
+          <LifestyleProgress s={life} compact />
 
           <Card>
             <CardHeader title="Where the time went" />

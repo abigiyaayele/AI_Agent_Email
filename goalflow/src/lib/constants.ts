@@ -220,7 +220,7 @@ export const HABIT_MEASURE_LABEL: Record<HabitMeasure, string> = {
 };
 
 /** Kinds of saved proposals (see ai_suggestions). Each kind has its own accept handler. */
-export const SUGGESTION_KINDS = ["goal_plan", "tasks", "day_plan", "reschedule", "habit_checkin"] as const;
+export const SUGGESTION_KINDS = ["goal_plan", "tasks", "day_plan", "reschedule", "habit_checkin", "lifestyle"] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
 export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = {
   goal_plan: "Goal plan",
@@ -228,6 +228,7 @@ export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = {
   day_plan: "Day plan",
   reschedule: "Reschedule",
   habit_checkin: "Habit check-in",
+  lifestyle: "Money, household or travel",
 };
 export const SUGGESTION_STATUSES = ["pending", "accepted", "dismissed"] as const;
 export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
@@ -464,4 +465,26 @@ export const PACKING_PRESET: { title: string; category: PackCategory }[] = [
   { title: "Comfortable shoes", category: "clothes" },
   { title: "Light jacket", category: "clothes" },
   { title: "Reusable water bottle", category: "other" },
+];
+
+/** A starter grocery basket: amount per person per week (for "a grocery list for two weeks"). */
+export const GROCERY_STAPLES: { name: string; category: (typeof SHOP_CATEGORIES)[number]; perPersonWeek: number; unit: string; minimum?: number }[] = [
+  { name: "Teff injera", category: "groceries", perPersonWeek: 4, unit: "pcs" },
+  { name: "Bread", category: "groceries", perPersonWeek: 1, unit: "loaves" },
+  { name: "Rice", category: "groceries", perPersonWeek: 0.5, unit: "kg" },
+  { name: "Pasta", category: "groceries", perPersonWeek: 0.25, unit: "kg" },
+  { name: "Lentils (misir)", category: "groceries", perPersonWeek: 0.25, unit: "kg" },
+  { name: "Cooking oil", category: "groceries", perPersonWeek: 0.25, unit: "l", minimum: 1 },
+  { name: "Berbere", category: "groceries", perPersonWeek: 0.05, unit: "kg", minimum: 0.25 },
+  { name: "Onions", category: "produce", perPersonWeek: 1, unit: "kg" },
+  { name: "Tomatoes", category: "produce", perPersonWeek: 0.75, unit: "kg" },
+  { name: "Potatoes", category: "produce", perPersonWeek: 0.75, unit: "kg" },
+  { name: "Garlic", category: "produce", perPersonWeek: 0.1, unit: "kg", minimum: 0.25 },
+  { name: "Bananas", category: "produce", perPersonWeek: 0.5, unit: "kg" },
+  { name: "Leafy greens (gomen)", category: "produce", perPersonWeek: 0.5, unit: "kg" },
+  { name: "Eggs", category: "meat_dairy", perPersonWeek: 4, unit: "pcs" },
+  { name: "Milk", category: "meat_dairy", perPersonWeek: 1, unit: "l" },
+  { name: "Chicken or meat", category: "meat_dairy", perPersonWeek: 0.4, unit: "kg" },
+  { name: "Coffee beans", category: "groceries", perPersonWeek: 0.1, unit: "kg", minimum: 0.25 },
+  { name: "Sugar", category: "groceries", perPersonWeek: 0.2, unit: "kg", minimum: 0.5 },
 ];

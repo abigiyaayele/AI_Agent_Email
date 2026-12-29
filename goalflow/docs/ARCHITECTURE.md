@@ -231,6 +231,30 @@ works as the database: paste its connection string) with **built-in session auth
   (`trip:<id>:<days>:<user>`), naming documents that expire too soon (passports need six months after
   the return). My Day shows a trip within a week with that day's plans.
 
+- **Lifestyle integrations** (migration `0022_trip_friends_and_chore_habits.sql`):
+  - *Travel friends:* `trip_members` and `trip_invites` (token hash, 10 uses, 14 days). A trip is
+    visible to its owner, its household (if shared) or a member; RLS uses `goalflow_on_trip()` and
+    `goalflow_can_see_trip()`. Friends plan the trip and add their own expenses; only the planner
+    deletes it or removes friends. Leaving unlinks the friend's expenses but keeps them in their Money.
+    Reminders go to everyone on the trip.
+  - *Chores as habits:* `habits.chore_id`. `trackChoreAsHabit` makes a habit for a daily or weekly
+    chore; `completeChore` checks it in for the person who did it, `undoChore` takes it back.
+  - *Calendar:* `services/lifestyle.ts` `lifestyleCalendar()` returns my and unassigned chores, bills
+    due, trip days and dated trip plans as read-only `lifestyle` calendar items that link to where
+    they're managed. They never count as overlaps.
+  - *Analytics and reviews:* `lifestyleSummary()` (money totals and top categories, chores done and by
+    whom, days away and trip spending) feeds `LifestyleProgress` on Analytics and the planning &
+    review pages, and the review summary (totals only are sent to the AI, never titles or notes).
+    It creates nothing: Money is not set up just by looking.
+  - *Assistant:* MCP read tools `get_money_summary`, `get_household`, `get_travel` and propose tools
+    `propose_expense`, `propose_chore`, `propose_shopping_items`, and for bigger plans `propose_budget`
+    (income split and this month's limits), `propose_savings_goal`, `propose_chore_schedule` (presets
+    spread over the week and shared with `fairSplit`), `propose_grocery_list` (`GROCERY_STAPLES`
+    scaled by household size and weeks, plus low stock) and `propose_trip` (destination, dates,
+    packing and a day-by-day plan) (`mcp/lifestyle-tools.ts`). Proposals
+    are `ai_suggestions` of kind `lifestyle` and run only on accept (`lifestyle-suggestions.ts`). The
+    built-in rules engine understands the same requests in plain language.
+
 ## Data model
 
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,

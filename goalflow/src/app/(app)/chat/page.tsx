@@ -48,7 +48,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
         subtitle={
           ai
             ? "Ask about your day, goals and habits, or describe tasks in plain words. The assistant can only propose changes; you accept or dismiss them."
-            : "GoalFlow's built-in assistant (no AI key is configured). It answers simple questions, plans your day, coaches your week and turns plain sentences into tasks. Every change waits for you to accept it."
+            : "GoalFlow's built-in assistant (no AI key is configured). It answers simple questions, plans your day, coaches your week, turns plain sentences into tasks, and helps with money, chores, shopping and trips. Every change waits for you to accept it."
         }
       />
       <div className="grid gap-5 lg:grid-cols-[16rem_1fr]">

@@ -5,6 +5,7 @@ import { getPreferences } from "@/server/services/account";
 import { verifyMcpToken, type McpPrincipal } from "@/server/services/mcp-tokens";
 import { ASSISTANT_PROMPTS } from "@/lib/assistant-prompts";
 import { mcpResource, protectedResourceMetadataUrl } from "@/server/oauth/config";
+import * as lt from "./lifestyle-tools";
 import * as pt from "./planning-tools";
 import * as t from "./tools";
 
@@ -66,7 +67,7 @@ function buildServer(p: Principal) {
     {
       capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       instructions:
-        "Tools for one person's GoalFlow data: tasks, goals, habits, calendar and reviews. Times are local to the person's time zone. " +
+        "Tools for one person's GoalFlow data: tasks, goals, habits, calendar, reviews, and Lifestyle (money, household and travel). Times are local to the person's time zone. " +
         "You can read freely. You cannot change anything directly: the propose_* tools save suggestions that the person must accept in the app.",
     },
   );
@@ -88,6 +89,9 @@ function buildServer(p: Principal) {
   read("get_calendar", "Workload per day (capacity, planned, overload) and the tasks on each day, for up to 31 days.", t.CalendarInput, t.getCalendarTool);
   read("get_period_review", "Completion, focus time and goal progress for a day, week, month, quarter, half or year, plus the previous period. Journal text is included only if the person allowed it in Settings.", t.ReviewInput, t.getPeriodReviewTool);
   read("list_suggestions", "Suggestions waiting for the person's approval (or other statuses).", t.ListSuggestionsInput, t.listSuggestionsTool);
+  read("get_money_summary", "Money & Budgeting this month: income, spending, budget use and categories over or near their limit, top spending, bills due in 14 days, savings goals, and category names.", t.NoInput, (c) => lt.getMoneyTool(c));
+  read("get_household", "The person's household: people, chores overdue, due today and in the next 7 days (with who does them), weekly chore minutes per person, open shopping lists and low-stock items.", t.NoInput, (c) => lt.getHouseholdTool(c));
+  read("get_travel", "Upcoming and recent trips with countdown, readiness (packed, documents, booked), budget and spending, plus dream destinations.", t.NoInput, (c) => lt.getTravelTool(c));
   read("get_assistant_brief", "GoalFlow's built-in advice: the task to do next and current risks.", t.NoInput, (c) => t.getAssistantBriefTool(c));
 
   const source = p.client === "goalflow-chat-rules" ? "rules" : "ai";
@@ -128,6 +132,14 @@ function buildServer(p: Principal) {
       pt.RescheduleInput,
       (c, i) => pt.proposeReschedule(c, i, source),
     );
+    propose("propose_expense", "Propose recording an expense or income in Money & Budgeting, for a day that has already happened.", lt.ProposeMoneyInput, (c, i) => lt.proposeMoney(c, i, source));
+    propose("propose_chore", "Propose a household chore: once or repeating daily, weekly (on chosen weekdays) or monthly, optionally for one person.", lt.ProposeChoreInput, (c, i) => lt.proposeChore(c, i, source));
+    propose("propose_shopping_items", "Propose adding items to a household shopping list (the next open list, a named one, or a new list).", lt.ProposeShoppingInput, (c, i) => lt.proposeShopping(c, i, source));
+    propose("propose_budget", "Propose a monthly budget from the person's income: a 50/30/20 (or 70/20/10, 60/20/20) split, and this month's category limits from it.", lt.ProposeBudgetInput, (c, i) => lt.proposeBudget(c, i, source));
+    propose("propose_savings_goal", "Propose a savings goal for something they want to buy or do, with the monthly amount needed when there's a date.", lt.ProposeSavingsInput, (c, i) => lt.proposeSavingsGoal(c, i, source));
+    propose("propose_chore_schedule", "Propose a weekly cleaning schedule (or a full household routine) from GoalFlow's chore presets, spread over the week and shared fairly. Skips chores they already have.", lt.ProposeChoreScheduleInput, (c, i) => lt.proposeChoreSchedule(c, i, source));
+    propose("propose_grocery_list", "Propose a new grocery list for 1 to 4 weeks: staples scaled to the household's size plus anything running low. For specific items use propose_shopping_items.", lt.ProposeGroceryInput, (c, i) => lt.proposeGroceryList(c, i, source));
+    propose("propose_trip", "Propose a trip: dates, budget, a starter packing list and a day-by-day plan. Pass plans with real activities for the place when you know them.", lt.ProposeTripInput, (c, i) => lt.proposeTrip(c, i, source));
     propose(
       "propose_habit_checkin",
       "Propose logging a habit for today or a past day: a check-in (or removing one), the day's total for amount or duration habits, or a slip for a habit to quit.",

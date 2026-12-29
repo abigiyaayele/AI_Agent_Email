@@ -8,6 +8,8 @@ import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { audit } from "./audit";
 import { loadGoalForest } from "./goals";
+import { lifestyleSummary } from "./lifestyle";
+import { formatMoney } from "@/lib/domain/money";
 
 type Prefs = s.Preferences;
 
@@ -170,10 +172,21 @@ function fmtMin(m: number) {
  * provider when available and the deterministic rules otherwise. The AI only receives this
  * user's own aggregated data, and its output is validated before it is stored.
  */
+/** One plain sentence on money, chores and travel for the rules-based summary; "" when unused. */
+export function lifestyleLine(life: Awaited<ReturnType<typeof lifestyleSummary>>) {
+  const parts: string[] = [];
+  if (life.money) parts.push(`you spent ${formatMoney(life.money.expense, life.money.currency)}${life.money.income ? ` of ${formatMoney(life.money.income, life.money.currency)} income` : ""}${life.money.top[0] ? `, most on ${life.money.top[0].name}` : ""}`);
+  if (life.household?.done) parts.push(`the household finished ${life.household.done} chore${life.household.done === 1 ? "" : "s"} (${life.household.mine} by you)`);
+  if (life.travel) parts.push(`you had ${life.travel.daysAway} day${life.travel.daysAway === 1 ? "" : "s"} of travel (${life.travel.trips.map((t) => t.title).join(", ")})`);
+  if (!parts.length) return "";
+  return `Lifestyle: ${parts.join("; ")}.`;
+}
+
 export async function generateSummary(userId: string, prefs: Prefs, type: PeriodType, date: string) {
   const r = await periodReview(userId, prefs, type, date);
   const m = r.metrics;
-  const rules = ruleBasedSummary(r.period.label, m, r.notes);
+  const life = await lifestyleSummary(userId, r.period.start, r.period.end, todayIn(prefs.timezone));
+  const rules = [ruleBasedSummary(r.period.label, m, r.notes), lifestyleLine(life)].filter(Boolean).join("\n\n");
   const provider = aiProvider();
   let text = rules;
   let source: "rules" | "ai" = "rules";
@@ -193,13 +206,19 @@ export async function generateSummary(userId: string, prefs: Prefs, type: Period
         notDone: m.unfinished.slice(0, 30).map((t) => ({ title: t.title, status: t.status, priority: t.priority, timesCarriedOver: t.carryOverCount })),
         timeByGoal: Object.entries(m.minutesByGoal).map(([id, min]) => ({ goal: r.goalTitles.get(id) ?? "Goal", time: fmtMin(min) })),
         goals: m.goals.map((g) => ({ title: g.title, progressPct: g.pct, expectedPct: g.expectedPct })),
+        // Totals only: no transaction titles or notes.
+        lifestyle: {
+          money: life.money ? { currency: life.money.currency, income: life.money.income, spent: life.money.expense, leftOver: life.money.net, savingsRatePct: life.money.savingsRate, topCategories: life.money.top.map((t) => t.name) } : null,
+          household: life.household ? { choresDone: life.household.done, doneByThem: life.household.mine, skipped: life.household.skipped } : null,
+          travel: life.travel ? { trips: life.travel.trips.map((t) => t.title), daysAway: life.travel.daysAway } : null,
+        },
         previousPeriod: { completionRatePct: r.prevMetrics.completionRate, focus: fmtMin(r.prevMetrics.focusMinutes) },
         // Journal and note text goes to the AI only if the person allowed it in Settings.
         notes: prefs.aiShareJournal ? r.notes.slice(0, 10).map((n) => ({ title: n.title, excerpt: n.body.slice(0, 400) })) : [],
       };
       const out = await provider.generate({
         system:
-          "You write short, honest, encouraging productivity reviews for one person using only the facts given. Never invent tasks, numbers or events. Refer to tasks by the titles given. Plain language, no markdown headings.",
+          "You write short, honest, encouraging productivity reviews for one person using only the facts given. Never invent tasks, numbers or events. Refer to tasks by the titles given. If lifestyle facts are given (money, household chores, travel), mention them briefly. Plain language, no markdown headings.",
         prompt: `Write the review for this period. Facts (JSON):\n${JSON.stringify(facts)}`,
         schema: AiSummarySchema,
         maxTokens: 4000,

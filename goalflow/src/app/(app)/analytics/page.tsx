@@ -6,6 +6,8 @@ import { formatMinutes } from "@/lib/domain/timer";
 import { titleCase } from "@/lib/format";
 import { requireAuth } from "@/server/auth/session";
 import { analytics } from "@/server/services/analytics";
+import { lifestyleSummary } from "@/server/services/lifestyle";
+import { LifestyleProgress } from "@/components/lifestyle/lifestyle-progress";
 
 export const metadata = { title: "Analytics" };
 
@@ -58,7 +60,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const to = custom ? sp.to! : today;
   if (addDays(from, 400) < to) from = addDays(to, -400);
   const goalId = sp.goal && /^[0-9a-f-]{36}$/.test(sp.goal) ? sp.goal : undefined;
-  const a = await analytics(user.id, prefs, from, to, goalId);
+  const [a, life] = await Promise.all([analytics(user.id, prefs, from, to, goalId), lifestyleSummary(user.id, from, to, today)]);
   const longRange = a.perDay.length > 62;
   const focusData = a.perDay.map((d) => ({ ...d, label: formatDate(d.date, longRange ? "d LLL" : a.perDay.length > 14 ? "d" : "EEE d") }));
   const completion = a.statusCounts.planned ? Math.round((a.statusCounts.done / a.statusCounts.planned) * 100) : null;
@@ -231,6 +233,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           )}
         </Card>
       </div>
+
+      <LifestyleProgress s={life} title="Lifestyle progress" />
     </div>
   );
 }

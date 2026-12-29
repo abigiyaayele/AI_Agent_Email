@@ -121,6 +121,8 @@ export default async function SuggestionsPage() {
                   ? null
                   : row.kind === "habit_checkin"
                     ? "/habits"
+                    : row.kind === "lifestyle"
+                      ? "/lifestyle"
                     : row.kind === "goal_plan"
                       ? null
                       : "/tasks";

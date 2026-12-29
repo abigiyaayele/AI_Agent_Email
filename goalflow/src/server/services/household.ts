@@ -11,6 +11,7 @@ import { db, type Executor } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { deliverNotification } from "@/server/notifications/deliver";
 import { audit } from "./audit";
+import { createHabit, logHabit } from "./habits";
 import { createTransaction, moneySetup } from "./money";
 
 export class HouseholdError extends Error {
@@ -270,8 +271,51 @@ export async function completeChore(userId: string, id: string, today: string, o
     let next = rule ? nextDate(rule, c.nextDue) : null;
     while (rule && next && next < today) next = nextDate(rule, next);
     await tx.update(s.chores).set({ nextDue: next }).where(eq(s.chores.id, c.id));
+    // Doing a chore you track as a habit checks the habit in for today.
+    if (!opts.skip) {
+      const linked = await tx.select().from(s.habits).where(and(eq(s.habits.userId, userId), eq(s.habits.choreId, c.id), isNull(s.habits.archivedAt)));
+      for (const h of linked) if (h.startDate <= today && h.kind === "build") await logHabit(userId, h.id, today, { done: true }, today, tx);
+    }
     return { chore: c, nextDue: next };
   });
+}
+
+/**
+ * Track a repeating chore as one of the person's own habits, so it builds a streak. Ticking the
+ * chore off checks the habit in. Daily and weekly chores map onto habit schedules; others can't.
+ */
+export async function trackChoreAsHabit(userId: string, id: string, today: string) {
+  const ctx = await requireHousehold(userId);
+  const c = await getChore(ctx, id);
+  const [have] = await db().select().from(s.habits).where(and(eq(s.habits.userId, userId), eq(s.habits.choreId, c.id), isNull(s.habits.archivedAt)));
+  if (have) return have;
+  if (!c.repeatUnit || (c.repeatUnit !== "day" && c.repeatUnit !== "week") || c.repeatEvery !== 1) throw new HouseholdError("Only chores that repeat every day or every week can be tracked as habits.");
+  const days = c.repeatUnit === "week" ? (c.weekdays?.length ? c.weekdays : [DateTime.fromISO(c.startDate).weekday]) : [];
+  const h = await createHabit(userId, {
+    title: c.title,
+    description: "Tracked from a household chore. Ticking the chore off checks this in.",
+    kind: "build",
+    emoji: "🧹",
+    color: "sky",
+    routine: c.dueTime && c.dueTime < "12:00" ? "morning" : c.dueTime && c.dueTime >= "17:00" ? "evening" : "anytime",
+    measure: "check",
+    target: null,
+    unit: "",
+    frequency: c.repeatUnit === "day" ? "daily" : days.length === 7 ? "daily" : "specific_days",
+    daysOfWeek: c.repeatUnit === "day" ? [1, 2, 3, 4, 5, 6, 7] : days,
+    timesPerWeek: 3,
+    startDate: today,
+    goalId: null,
+    reminderTime: null,
+  });
+  await db().update(s.habits).set({ choreId: c.id }).where(eq(s.habits.id, h.id));
+  return { ...h, choreId: c.id };
+}
+
+/** The chores the person already tracks as habits (chore id → habit id). */
+export async function choreHabitIds(userId: string) {
+  const rows = await db().select({ chore: s.habits.choreId, habit: s.habits.id }).from(s.habits).where(and(eq(s.habits.userId, userId), isNotNull(s.habits.choreId), isNull(s.habits.archivedAt)));
+  return new Map(rows.map((r) => [r.chore!, r.habit]));
 }
 
 /** Undo the latest tick: removes the log and puts the chore back on that date. */
@@ -283,6 +327,11 @@ export async function undoChore(userId: string, id: string) {
     if (!log) throw new HouseholdError("Nothing to undo.");
     await tx.delete(s.choreLogs).where(eq(s.choreLogs.id, log.id));
     await tx.update(s.chores).set({ nextDue: log.dueDate }).where(eq(s.chores.id, c.id));
+    // Take back the habit check-in the tick made.
+    if (log.doneBy === ctx.me.id && !log.skipped) {
+      const linked = await tx.select({ id: s.habits.id }).from(s.habits).where(and(eq(s.habits.userId, userId), eq(s.habits.choreId, c.id)));
+      if (linked.length) await tx.delete(s.habitCheckins).where(and(inArray(s.habitCheckins.habitId, linked.map((h) => h.id)), eq(s.habitCheckins.date, log.doneOn)));
+    }
   });
 }
 

@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Check, ListChecks, Pencil, PiggyBank, Plus, Receipt, RotateCcw, Trash2 } from "lucide-react";
+import { Ban, Check, Copy, ListChecks, LogOut, Pencil, PiggyBank, Plus, Receipt, RotateCcw, Trash2, UserPlus, X } from "lucide-react";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ActionForm, FieldError, SubmitButton } from "@/components/ui/action-form";
 import { ConfirmButton, Dialog } from "@/components/ui/dialog";
@@ -516,5 +516,77 @@ export function TripExpenseButton({ tripId, currency, today }: { tripId: string;
         </ActionForm>
       </Dialog>
     </>
+  );
+}
+
+// ---------------------------------------------------------------- travel friends
+
+export function TripInviteBox({ tripId, origin, title }: { tripId: string; origin: string; title: string }) {
+  const { pending, error, act } = useAct();
+  const [link, setLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-2">
+      {link ? (
+        <div className="flex gap-2">
+          <Input readOnly value={link} aria-label="Trip invite link" onFocus={(e) => e.currentTarget.select()} />
+          <Button
+            onClick={async () => {
+              try {
+                if (navigator.share) await navigator.share({ title: `Join “${title}” on GoalFlow`, url: link });
+                else await navigator.clipboard.writeText(link);
+                setCopied(true);
+              } catch {}
+            }}
+          >
+            <Copy size={14} aria-hidden /> {copied ? "Copied" : "Share"}
+          </Button>
+        </div>
+      ) : (
+        <Button disabled={pending} onClick={() => act(() => A.createTripInviteAction(tripId), (r) => r.ok && setLink(`${origin}/lifestyle/travel/join/${(r.data as { token: string }).token}`))}>
+          <UserPlus size={15} aria-hidden /> {pending ? "Making a link…" : "Invite friends"}
+        </Button>
+      )}
+      <p className="text-xs text-muted">Friends with the link can join this trip for 14 days. They see its plans, packing, documents and shared costs, not your household or anything else of yours.</p>
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <button type="button" className="text-xs text-muted underline" onClick={() => act(() => A.revokeTripInvitesAction(tripId), () => setLink(null))}>
+        Stop invite links for this trip
+      </button>
+    </div>
+  );
+}
+
+export function RemoveFriendButton({ tripId, userId, name }: { tripId: string; userId: string; name: string }) {
+  const router = useRouter();
+  return (
+    <ConfirmButton title={`Remove ${name} from the trip?`} description="They stop seeing this trip. Their expenses stay in their own budget." confirmLabel="Remove" onConfirm={async () => (await A.removeTripFriendAction(tripId, userId), router.refresh())}>
+      <X size={14} aria-label={`Remove ${name}`} />
+    </ConfirmButton>
+  );
+}
+
+export function LeaveTripButton({ tripId }: { tripId: string }) {
+  const router = useRouter();
+  return (
+    <ConfirmButton title="Leave this trip?" description="You'll stop seeing it. Your expenses stay in your own Money & Budgeting." confirmLabel="Leave" onConfirm={async () => (await A.leaveTripAction(tripId), router.push("/lifestyle/travel/trips"))}>
+      <LogOut size={14} aria-hidden /> Leave trip
+    </ConfirmButton>
+  );
+}
+
+export function JoinTripButton({ token }: { token: string }) {
+  const router = useRouter();
+  const { pending, error, act } = useAct();
+  return (
+    <div className="space-y-2">
+      <Button variant="primary" disabled={pending} onClick={() => act(() => A.acceptTripInviteAction(token), (r) => r.ok && (celebrate(), router.push(`/lifestyle/travel/trips/${(r.data as { tripId: string }).tripId}`)))}>
+        {pending ? "Joining…" : "Join this trip"}
+      </Button>
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }

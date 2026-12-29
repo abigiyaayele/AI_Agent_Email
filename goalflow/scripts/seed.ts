@@ -235,6 +235,9 @@ async function seedHousehold(userId: string, today: string) {
       k++;
     }
   }
+  // Washing up counts towards a habit streak; ticking the chore off checks the habit in.
+  const dishes = chores.find((c) => c.title === "Wash the dishes");
+  if (dishes) await hh.trackChoreAsHabit(userId, dishes.id, today);
   // Part of today is already done.
   for (const c of chores.filter((x) => ["Wash the dishes", "Water the plants", "Take out the trash"].includes(x.title))) {
     const [now] = await db().select().from(s.chores).where(eq(s.chores.id, c.id));
@@ -331,6 +334,12 @@ async function seedTravel(userId: string, today: string) {
 
   const past = await tv.createTrip(userId, TripSchema.parse({ title: "Easter in Lalibela", emoji: "⛪", destinationId: lalibela.id, startDate: addDays(today, -93), endDate: addDays(today, -90), travelers: 2, currency: "ETB", budget: 25000, shared: true }));
   for (const [amount, title, d] of [[9800, "Flights to Lalibela", -110], [7200, "Hotel, 3 nights", -93], [2500, "Church guide", -92], [3100, "Food and coffee", -91]] as const) await tv.addTripExpense(userId, past.id, { amount, currency: "ETB", date: addDays(today, d), title, paymentMethod: "mobile_money" });
+  // Maya isn't in the household: she joined just this trip from an invite link, and paid for her own snorkelling.
+  const [maya] = await db().select().from(s.users).where(eq(s.users.email, DEMO_FRIENDS[1]!.email));
+  if (maya) {
+    await tv.acceptTripInvite(maya.id, await tv.createTripInvite(userId, trip.id));
+    await tv.addTripExpense(maya.id, trip.id, { amount: 5000, currency: "ETB", date: addDays(today, -3), title: "Snorkelling deposit", paymentMethod: "mobile_money" });
+  }
 }
 
 /** Demo people for the Together screens. They share the demo password. */
