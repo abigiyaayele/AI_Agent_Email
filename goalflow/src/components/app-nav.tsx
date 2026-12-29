@@ -30,6 +30,7 @@ import {
   Target,
   TrendingUp,
   House,
+  Plane,
   Users,
   Wallet,
   X,
@@ -92,6 +93,7 @@ export const LIFESTYLE_GROUP: NavGroup = {
   items: [
     { href: "/lifestyle/money", label: "Money & Budgeting", icon: Wallet, tone: "green" },
     { href: "/lifestyle/household", label: "Household", icon: House, tone: "sky" },
+    { href: "/lifestyle/travel", label: "Travel", icon: Plane, tone: "indigo" },
   ],
 };
 

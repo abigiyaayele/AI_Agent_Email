@@ -58,6 +58,8 @@ import {
   HABIT_COLORS as LIFESTYLE_COLORS,
   PAYMENT_METHODS,
   REPEAT_UNITS,
+  DESTINATION_STATUSES,
+  TRIP_ITEM_KINDS,
   SAVINGS_PRIORITIES,
   TXN_KINDS,
   type BudgetBucket,
@@ -1358,10 +1360,13 @@ export const moneyTransactions = pgTable(
     billId: uuid("bill_id").references(() => bills.id, { onDelete: "set null" }),
     /** Set when the money went into a savings goal. */
     savingsGoalId: uuid("savings_goal_id").references(() => savingsGoals.id, { onDelete: "set null" }),
+    /** Set when the money was spent on a trip (Travel). */
+    tripId: uuid("trip_id").references((): AnyPgColumn => trips.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("money_transactions_trip_idx").on(t.tripId),
     index("money_transactions_user_date_idx").on(t.userId, t.date),
     index("money_transactions_category_idx").on(t.categoryId),
   ],
@@ -1626,6 +1631,91 @@ export type ChoreLog = typeof choreLogs.$inferSelect;
 export type ShoppingList = typeof shoppingLists.$inferSelect;
 export type ShoppingItem = typeof shoppingItems.$inferSelect;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
+
+// ---------------------------------------------------------------- lifestyle: travel
+
+/**
+ * A place someone wants to go, or has been. Owned by one person; when `householdId` is set, everyone
+ * in that household sees and edits it too.
+ */
+export const travelDestinations = pgTable(
+  "travel_destinations",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    householdId: uuid("household_id").references(() => households.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    country: text("country").notNull().default(""),
+    emoji: text("emoji").notNull().default("✈️"),
+    imageUrl: text("image_url"),
+    status: text("status", { enum: DESTINATION_STATUSES }).notNull().default("dream"),
+    bestTime: text("best_time").notNull().default(""),
+    estimatedCost: money("estimated_cost"),
+    currency: text("currency").notNull().default("ETB"),
+    notes: text("notes").notNull().default(""),
+    visitedOn: date("visited_on"),
+    savingsGoalId: uuid("savings_goal_id").references(() => savingsGoals.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("travel_destinations_user_idx").on(t.userId), index("travel_destinations_household_idx").on(t.householdId)],
+);
+
+/** A trip with dates and a budget, shared like a destination. */
+export const trips = pgTable(
+  "trips",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    householdId: uuid("household_id").references(() => households.id, { onDelete: "set null" }),
+    destinationId: uuid("destination_id").references(() => travelDestinations.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    emoji: text("emoji").notNull().default("✈️"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    travelers: integer("travelers").notNull().default(1),
+    currency: text("currency").notNull().default("ETB"),
+    budget: money("budget"),
+    notes: text("notes").notNull().default(""),
+    savingsGoalId: uuid("savings_goal_id").references(() => savingsGoals.id, { onDelete: "set null" }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("trips_user_idx").on(t.userId, t.startDate), index("trips_household_idx").on(t.householdId)],
+);
+
+/** One line of a trip: a plan on a day, something to pack, a document, or a booking with its cost. */
+export const tripItems = pgTable(
+  "trip_items",
+  {
+    id: id(),
+    tripId: uuid("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: TRIP_ITEM_KINDS }).notNull(),
+    title: text("title").notNull(),
+    /** Packing category, document kind or booking kind. */
+    category: text("category").notNull().default("other"),
+    date: date("date"),
+    time: text("time"),
+    location: text("location").notNull().default(""),
+    cost: money("cost"),
+    /** Document expiry or reference number go in notes/expiresOn. */
+    expiresOn: date("expires_on"),
+    done: boolean("done").notNull().default(false),
+    notes: text("notes").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("trip_items_trip_idx").on(t.tripId, t.kind)],
+);
+
+export type TravelDestination = typeof travelDestinations.$inferSelect;
+export type Trip = typeof trips.$inferSelect;
+export type TripItem = typeof tripItems.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Preferences = typeof userPreferences.$inferSelect;

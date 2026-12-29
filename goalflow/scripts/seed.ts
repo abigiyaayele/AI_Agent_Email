@@ -25,6 +25,8 @@ import { addMonths } from "../src/lib/domain/money";
 import { ChoreSchema, HouseholdSchema, InventorySchema, ShoppingItemSchema, ShoppingListSchema } from "../src/lib/validation/household";
 import { CHORE_PRESETS } from "../src/lib/constants";
 import * as hh from "../src/server/services/household";
+import * as tv from "../src/server/services/travel";
+import { DestinationSchema, TripItemSchema, TripSchema } from "../src/lib/validation/travel";
 import { categoryIdsByName, contributeToSavings, listBills, createBill, createSavingsGoal, createTransaction, payBill, saveMoneySettings, setBudgetLimit } from "../src/server/services/money";
 
 const EMAIL = process.env.SEED_EMAIL ?? "demo@goalflow.local";
@@ -133,6 +135,7 @@ async function main() {
   await seedTogether(user.id, prefs, today);
   await seedMoney(user.id, today);
   await seedHousehold(user.id, today);
+  await seedTravel(user.id, today);
 
   console.log(`Seeded ${EMAIL} / ${PASSWORD} (timezone ${TZ}).`);
   await closeDb();
@@ -288,6 +291,46 @@ async function seedHousehold(userId: string, today: string) {
   await inv("Bath soap", "personal_care", 0, "bars", 2, 45);
   await inv("Light bulbs", "appliances", 3, "pcs", 2, 150);
   await inv("Coffee beans", "groceries", 0.5, "kg", 0.5, 700, { repeatUnit: "week", repeatEvery: 2, lastPurchased: addDays(today, -12) });
+}
+
+/** Dream destinations, a shared beach trip coming up (with a passport that needs renewing) and a past trip. */
+async function seedTravel(userId: string, today: string) {
+  const dest = (v: Record<string, unknown>) => tv.createDestination(userId, DestinationSchema.parse({ currency: "ETB", shared: true, ...v }));
+  const zanzibar = await dest({ name: "Zanzibar", country: "Tanzania", emoji: "🏝️", status: "planning", bestTime: "June to October", estimatedCost: 90000, notes: "Stone Town, spice tour and the beaches of Nungwi." });
+  const lalibela = await dest({ name: "Lalibela", country: "Ethiopia", emoji: "⛪", status: "visited", visitedOn: addDays(today, -90), estimatedCost: 25000 });
+  await dest({ name: "Simien Mountains", country: "Ethiopia", emoji: "🏔️", status: "dream", bestTime: "September to November", estimatedCost: 30000, notes: "Trek to Ras Dashen and see the gelada monkeys." });
+  await dest({ name: "Maasai Mara", country: "Kenya", emoji: "🦁", status: "dream", bestTime: "July to October", estimatedCost: 140000, notes: "The great migration." });
+  await dest({ name: "Kyoto", country: "Japan", emoji: "⛩️", status: "dream", bestTime: "Spring", estimatedCost: 380000, currency: "ETB" });
+  await dest({ name: "Danakil Depression", country: "Ethiopia", emoji: "🌋", status: "dream", bestTime: "November to March", estimatedCost: 45000 });
+  // The Zanzibar savings goal from Money & Budgeting belongs to this destination.
+  const [goal] = await db().select().from(s.savingsGoals).where(and(eq(s.savingsGoals.userId, userId), eq(s.savingsGoals.name, "Trip to Zanzibar")));
+  if (goal) await db().update(s.travelDestinations).set({ savingsGoalId: goal.id }).where(eq(s.travelDestinations.id, zanzibar.id));
+
+  const start = addDays(today, 40);
+  const trip = await tv.createTrip(userId, TripSchema.parse({ title: "Zanzibar beach week", emoji: "🏝️", destinationId: zanzibar.id, startDate: start, endDate: addDays(start, 6), travelers: 2, currency: "ETB", budget: 90000, shared: true }), { packing: true });
+  if (goal) await db().update(s.trips).set({ savingsGoalId: goal.id }).where(eq(s.trips.id, trip.id));
+  const item = (v: Record<string, unknown>) => tv.addTripItem(userId, trip.id, TripItemSchema.parse(v));
+  await item({ kind: "booking", title: "Flights Addis Ababa ⇄ Zanzibar", category: "flight", date: start, time: "08:40", cost: 38000, done: true, notes: "ET 813" });
+  await item({ kind: "booking", title: "Guesthouse in Stone Town, 2 nights", category: "stay", date: start, cost: 9000, done: true });
+  await item({ kind: "booking", title: "Beach bungalow in Nungwi, 4 nights", category: "stay", date: addDays(start, 2), cost: 22000 });
+  await item({ kind: "booking", title: "Spice farm tour", category: "activity", date: addDays(start, 1), cost: 3000 });
+  await item({ kind: "plan", title: "Arrive and walk around Stone Town", date: start, time: "14:00", location: "Stone Town" });
+  await item({ kind: "plan", title: "Sunset dinner at Forodhani Gardens", date: start, time: "18:30", location: "Forodhani Gardens" });
+  await item({ kind: "plan", title: "Spice farm tour", date: addDays(start, 1), time: "09:00", cost: 3000 });
+  await item({ kind: "plan", title: "Transfer to Nungwi", date: addDays(start, 2), time: "11:00" });
+  await item({ kind: "plan", title: "Snorkelling at Mnemba Atoll", date: addDays(start, 3), time: "08:00", cost: 5000 });
+  await item({ kind: "plan", title: "Fly home", date: addDays(start, 6), time: "15:20" });
+  await item({ kind: "doc", title: "Abi's passport", category: "passport", expiresOn: addDays(start, 120), done: true });
+  await item({ kind: "doc", title: "Sam's passport", category: "passport", expiresOn: addDays(start, 900), done: true });
+  await item({ kind: "doc", title: "Tanzania e-visa", category: "visa", notes: "Apply online 2 weeks before" });
+  await item({ kind: "doc", title: "Yellow fever certificate", category: "other", done: true });
+  await item({ kind: "doc", title: "Travel insurance", category: "insurance" });
+  const packed = (await db().select().from(s.tripItems).where(eq(s.tripItems.tripId, trip.id))).filter((i) => i.kind === "pack").slice(0, 4);
+  for (const p of packed) await tv.setTripItemDone(userId, p.id, true);
+  await tv.addTripExpense(userId, trip.id, { amount: 38000, currency: "ETB", date: addDays(today, -12), title: "Flights", paymentMethod: "card" });
+
+  const past = await tv.createTrip(userId, TripSchema.parse({ title: "Easter in Lalibela", emoji: "⛪", destinationId: lalibela.id, startDate: addDays(today, -93), endDate: addDays(today, -90), travelers: 2, currency: "ETB", budget: 25000, shared: true }));
+  for (const [amount, title, d] of [[9800, "Flights to Lalibela", -110], [7200, "Hotel, 3 nights", -93], [2500, "Church guide", -92], [3100, "Food and coffee", -91]] as const) await tv.addTripExpense(userId, past.id, { amount, currency: "ETB", date: addDays(today, d), title, paymentMethod: "mobile_money" });
 }
 
 /** Demo people for the Together screens. They share the demo password. */
