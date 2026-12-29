@@ -61,6 +61,10 @@ import {
   SAVINGS_PRIORITIES,
   TXN_KINDS,
   type BudgetBucket,
+  CHORE_CATEGORIES,
+  HOUSEHOLD_ROLES,
+  PRIORITY3,
+  SHOP_CATEGORIES,
 } from "@/lib/constants";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
@@ -1390,6 +1394,238 @@ export type MoneyCategory = typeof moneyCategories.$inferSelect;
 export type MoneyTransaction = typeof moneyTransactions.$inferSelect;
 export type SavingsGoal = typeof savingsGoals.$inferSelect;
 export type Bill = typeof bills.$inferSelect;
+
+// ---------------------------------------------------------------- lifestyle: household
+
+/**
+ * A home shared by the people in it. Everything in Household belongs to a household, not a person,
+ * so everyone in it sees and changes the same chores, lists and inventory.
+ */
+export const households = pgTable("households", {
+  id: id(),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull().default("Our home"),
+  /** How many people live there, for planning amounts and splitting chores. */
+  size: integer("size").notNull().default(1),
+  currency: text("currency").notNull().default("ETB"),
+  budgetTotal: money("budget_total"),
+  budgetGroceries: money("budget_groceries"),
+  budgetCleaning: money("budget_cleaning"),
+  budgetMaintenance: money("budget_maintenance"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * People in a household. A row with a `user_id` is someone with an account (they can sign in and see
+ * the household); a row without one is someone chores can be given to, like a child.
+ * A person with an account is in at most one household at a time.
+ */
+export const householdMembers = pgTable(
+  "household_members",
+  {
+    id: id(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    color: text("color", { enum: LIFESTYLE_COLORS }).notNull().default("sky"),
+    role: text("role", { enum: HOUSEHOLD_ROLES }).notNull().default("member"),
+    active: boolean("active").notNull().default(true),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("household_members_household_idx").on(t.householdId),
+    uniqueIndex("household_members_one_home_idx").on(t.userId).where(sql`${t.userId} is not null and ${t.active}`),
+  ],
+);
+
+/** Invite links to a household. Only a SHA-256 hash of the token is stored. */
+export const householdInvites = pgTable(
+  "household_invites",
+  {
+    id: id(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    maxUses: integer("max_uses").notNull().default(5),
+    uses: integer("uses").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("household_invites_token_idx").on(t.tokenHash)],
+);
+
+/** A household chore, one-off (no repeat) or repeating. `next_due` moves on each time it is done. */
+export const chores = pgTable(
+  "chores",
+  {
+    id: id(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    category: text("category", { enum: CHORE_CATEGORIES }).notNull().default("cleaning"),
+    priority: text("priority", { enum: PRIORITY3 }).notNull().default("medium"),
+    estimatedMinutes: integer("estimated_minutes"),
+    startDate: date("start_date").notNull(),
+    /** Local "HH:MM" it should be done by; null for any time of day. */
+    dueTime: text("due_time"),
+    /** Null for a one-off chore. */
+    repeatUnit: text("repeat_unit", { enum: REPEAT_UNITS }),
+    repeatEvery: integer("repeat_every").notNull().default(1),
+    weekdays: integer("weekdays").array(),
+    monthDay: integer("month_day"),
+    endDate: date("end_date"),
+    /** The next date it's due; null once a one-off chore is done or a repeat has ended. */
+    nextDue: date("next_due"),
+    assigneeId: uuid("assignee_id").references(() => householdMembers.id, { onDelete: "set null" }),
+    /** Remind the person it's given to (or everyone) on the day. */
+    remind: boolean("remind").notNull().default(false),
+    notes: text("notes").notNull().default(""),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("chores_household_due_idx").on(t.householdId, t.nextDue)],
+);
+
+/** One row each time a chore is done (or skipped) for a due date. */
+export const choreLogs = pgTable(
+  "chore_logs",
+  {
+    id: id(),
+    choreId: uuid("chore_id")
+      .notNull()
+      .references(() => chores.id, { onDelete: "cascade" }),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    dueDate: date("due_date").notNull(),
+    doneOn: date("done_on").notNull(),
+    doneBy: uuid("done_by").references(() => householdMembers.id, { onDelete: "set null" }),
+    skipped: boolean("skipped").notNull().default(false),
+    minutes: integer("minutes"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("chore_logs_once_idx").on(t.choreId, t.dueDate),
+    index("chore_logs_household_idx").on(t.householdId, t.doneOn),
+  ],
+);
+
+/**
+ * A shopping list, or a template (`is_template`) that makes a new list on its own repeat, e.g.
+ * "Monthly staples" every month. Completing a list can record its total in Money & Budgeting.
+ */
+export const shoppingLists = pgTable(
+  "shopping_lists",
+  {
+    id: id(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    emoji: text("emoji").notNull().default("🛒"),
+    /** The day the shopping is planned for. */
+    shopOn: date("shop_on"),
+    isTemplate: boolean("is_template").notNull().default(false),
+    repeatUnit: text("repeat_unit", { enum: REPEAT_UNITS }),
+    repeatEvery: integer("repeat_every").notNull().default(1),
+    weekdays: integer("weekdays").array(),
+    monthDay: integer("month_day"),
+    startDate: date("start_date"),
+    endDate: date("end_date"),
+    /** Templates: the next date a list is made for. */
+    nextRun: date("next_run"),
+    /** Lists made from a template. */
+    templateId: uuid("template_id").references((): AnyPgColumn => shoppingLists.id, { onDelete: "set null" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedOn: date("completed_on"),
+    completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
+    /** The expense recorded in the completer's Money & Budgeting. */
+    transactionId: uuid("transaction_id").references(() => moneyTransactions.id, { onDelete: "set null" }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("shopping_lists_household_idx").on(t.householdId, t.completedAt),
+    uniqueIndex("shopping_lists_template_run_idx").on(t.templateId, t.shopOn).where(sql`${t.templateId} is not null`),
+  ],
+);
+
+export const shoppingItems = pgTable(
+  "shopping_items",
+  {
+    id: id(),
+    listId: uuid("list_id")
+      .notNull()
+      .references(() => shoppingLists.id, { onDelete: "cascade" }),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category", { enum: SHOP_CATEGORIES }).notNull().default("groceries"),
+    quantity: doublePrecision("quantity").notNull().default(1),
+    unit: text("unit").notNull().default(""),
+    estimatedPrice: money("estimated_price"),
+    actualPrice: money("actual_price"),
+    purchasedOn: date("purchased_on"),
+    priority: text("priority", { enum: PRIORITY3 }).notNull().default("medium"),
+    purchased: boolean("purchased").notNull().default(false),
+    purchasedBy: uuid("purchased_by").references(() => householdMembers.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    /** Buying it tops up this inventory item. */
+    inventoryId: uuid("inventory_id").references((): AnyPgColumn => inventoryItems.id, { onDelete: "set null" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("shopping_items_list_idx").on(t.listId)],
+);
+
+export const inventoryItems = pgTable(
+  "inventory_items",
+  {
+    id: id(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category", { enum: SHOP_CATEGORIES }).notNull().default("groceries"),
+    quantity: doublePrecision("quantity").notNull().default(0),
+    unit: text("unit").notNull().default(""),
+    minQuantity: doublePrecision("min_quantity").notNull().default(1),
+    /** How often it is usually bought, e.g. every 1 month. Null when it isn't regular. */
+    repeatUnit: text("repeat_unit", { enum: REPEAT_UNITS }),
+    repeatEvery: integer("repeat_every").notNull().default(1),
+    lastPurchased: date("last_purchased"),
+    estimatedCost: money("estimated_cost"),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("inventory_items_household_idx").on(t.householdId)],
+);
+
+export type Household = typeof households.$inferSelect;
+export type HouseholdMember = typeof householdMembers.$inferSelect;
+export type Chore = typeof chores.$inferSelect;
+export type ChoreLog = typeof choreLogs.$inferSelect;
+export type ShoppingList = typeof shoppingLists.$inferSelect;
+export type ShoppingItem = typeof shoppingItems.$inferSelect;
+export type InventoryItem = typeof inventoryItems.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Preferences = typeof userPreferences.$inferSelect;

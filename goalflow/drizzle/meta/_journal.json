@@ -127,6 +127,13 @@
       "when": 1798523310530,
       "tag": "0019_money",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798524725550,
+      "tag": "0020_household",
+      "breakpoints": true
     }
   ]
 }

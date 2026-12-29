@@ -17,6 +17,9 @@ import { sortByPriority, tasksInRange, toLoadTask, withRepeatsFilledIn } from "@
 import { billsDueBy } from "@/server/services/money";
 import { BillLine } from "@/components/money/money-bits";
 import { PayBillButton } from "@/components/money/money-client";
+import { choresDueBy } from "@/server/services/household";
+import { ChoreLine, peopleOf } from "@/components/household/household-bits";
+import { ChoreCheck } from "@/components/household/chore-check";
 
 export const metadata = { title: "My Day" };
 
@@ -31,7 +34,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
   // Everything loads at once. Repeating-task copies are only scheduled, never due, so only the
   // day's list waits on them being filled in (and usually they already exist).
-  const [rows, overdueRows, backlogRows, commitments, goals, bills] = await Promise.all([
+  const [rows, overdueRows, backlogRows, commitments, goals, bills, home] = await Promise.all([
     withRepeatsFilledIn(user.id, start, dayBounds(addDays(date, 14), tz).end, () => tasksInRange(user.id, start, end)),
     db()
       .select({ task: s.tasks, goalTitle: s.goals.title })
@@ -50,6 +53,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     listSchedules(user.id),
     goalOptions(user.id),
     billsDueBy(user.id, date),
+    choresDueBy(user.id, date),
   ]);
 
   const open = rows.filter((r) => r.task.status !== "done" && r.task.status !== "deferred");
@@ -159,6 +163,21 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                   <BillLine key={b.id} b={b} today={today} actions={<PayBillButton id={b.id} name={b.name} amount={b.amount} currency={b.currency} today={today} paymentMethod={b.paymentMethod} />} />
                 ))}
               </ul>
+            </Card>
+          ) : null}
+          {home?.chores.length ? (
+            <Card>
+              <CardHeader
+                title="🧹 Household chores"
+                subtitle={home.ctx.members.length > 1 ? "Yours first, then anyone's, then everyone else's." : "From Household."}
+                action={<LinkButton size="sm" variant="ghost" href="/lifestyle/household/chores">All chores</LinkButton>}
+              />
+              <ul className="divide-y divide-border">
+                {home.chores.slice(0, 8).map((c) => (
+                  <ChoreLine key={c.id} c={c} today={date} people={peopleOf(home.ctx)} check={<ChoreCheck id={c.id} title={c.title} />} />
+                ))}
+              </ul>
+              {home.chores.length > 8 ? <p className="mt-2 text-xs text-muted">{home.chores.length - 8} more on the Chores page.</p> : null}
             </Card>
           ) : null}
           {overdueRows.length ? (

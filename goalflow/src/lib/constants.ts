@@ -341,3 +341,82 @@ export type SavingsPriority = (typeof SAVINGS_PRIORITIES)[number];
 
 /** Spending at or above this share of a budget raises a "close to the limit" alert. */
 export const BUDGET_WARN_AT = 0.8;
+
+// ---------------------------------------------------------------- lifestyle: household
+
+export const CHORE_CATEGORIES = ["kitchen", "cleaning", "laundry", "bathroom", "bedroom", "outdoor", "shopping", "maintenance", "plants", "other"] as const;
+export type ChoreCategory = (typeof CHORE_CATEGORIES)[number];
+export const CHORE_CATEGORY_LABEL: Record<ChoreCategory, { label: string; emoji: string; tone: HabitColor }> = {
+  kitchen: { label: "Kitchen", emoji: "🍽️", tone: "orange" },
+  cleaning: { label: "Cleaning", emoji: "🧹", tone: "sky" },
+  laundry: { label: "Laundry", emoji: "🧺", tone: "violet" },
+  bathroom: { label: "Bathroom", emoji: "🛁", tone: "teal" },
+  bedroom: { label: "Bedroom", emoji: "🛏️", tone: "indigo" },
+  outdoor: { label: "Outdoor", emoji: "🌤️", tone: "sun" },
+  shopping: { label: "Shopping", emoji: "🛒", tone: "green" },
+  maintenance: { label: "Maintenance", emoji: "🔧", tone: "coral" },
+  plants: { label: "Plants", emoji: "🪴", tone: "green" },
+  other: { label: "Other", emoji: "✨", tone: "pink" },
+};
+
+/** Ready-made chores people can add with one tap; every field can be changed afterwards. */
+export const CHORE_PRESETS: { title: string; category: ChoreCategory; minutes: number; unit: RepeatUnit; every: number; weekdays?: number[] }[] = [
+  { title: "Wash the dishes", category: "kitchen", minutes: 20, unit: "day", every: 1 },
+  { title: "Clean the kitchen", category: "kitchen", minutes: 30, unit: "week", every: 1 },
+  { title: "Sweep and mop", category: "cleaning", minutes: 30, unit: "week", every: 1 },
+  { title: "Vacuum", category: "cleaning", minutes: 25, unit: "week", every: 1 },
+  { title: "Clean the bathroom", category: "bathroom", minutes: 40, unit: "week", every: 2 },
+  { title: "Do the laundry", category: "laundry", minutes: 60, unit: "week", every: 1, weekdays: [6] },
+  { title: "Iron clothes", category: "laundry", minutes: 40, unit: "week", every: 1 },
+  { title: "Organise the bedroom", category: "bedroom", minutes: 20, unit: "week", every: 1 },
+  { title: "Change bed sheets", category: "bedroom", minutes: 15, unit: "week", every: 2 },
+  { title: "Take out the trash", category: "kitchen", minutes: 5, unit: "day", every: 2 },
+  { title: "Grocery shopping", category: "shopping", minutes: 60, unit: "week", every: 1 },
+  { title: "Clean the windows", category: "cleaning", minutes: 45, unit: "month", every: 1 },
+  { title: "Water the plants", category: "plants", minutes: 10, unit: "day", every: 3 },
+  { title: "Clean the refrigerator", category: "kitchen", minutes: 30, unit: "month", every: 1 },
+  { title: "Organise wardrobes", category: "bedroom", minutes: 45, unit: "month", every: 3 },
+  { title: "Deep clean the house", category: "cleaning", minutes: 180, unit: "month", every: 1 },
+  { title: "Wash blankets and curtains", category: "laundry", minutes: 90, unit: "month", every: 3 },
+  { title: "Maintain household appliances", category: "maintenance", minutes: 60, unit: "month", every: 6 },
+];
+
+export const SHOP_CATEGORIES = ["groceries", "produce", "meat_dairy", "cleaning", "toiletries", "kitchen", "laundry", "personal_care", "appliances", "furniture", "other"] as const;
+export type ShopCategory = (typeof SHOP_CATEGORIES)[number];
+export const SHOP_CATEGORY_LABEL: Record<ShopCategory, { label: string; emoji: string }> = {
+  groceries: { label: "Groceries", emoji: "🛒" },
+  produce: { label: "Vegetables and fruits", emoji: "🥬" },
+  meat_dairy: { label: "Meat and dairy", emoji: "🥩" },
+  cleaning: { label: "Cleaning supplies", emoji: "🧽" },
+  toiletries: { label: "Toiletries", emoji: "🧻" },
+  kitchen: { label: "Kitchen supplies", emoji: "🍳" },
+  laundry: { label: "Laundry supplies", emoji: "🧴" },
+  personal_care: { label: "Personal care", emoji: "🪥" },
+  appliances: { label: "Household appliances", emoji: "🔌" },
+  furniture: { label: "Furniture", emoji: "🛋️" },
+  other: { label: "Other essentials", emoji: "📦" },
+};
+
+/** Household budget areas; each shopping category counts toward one of them. */
+export const HOUSEHOLD_AREAS = ["groceries", "cleaning", "maintenance"] as const;
+export type HouseholdArea = (typeof HOUSEHOLD_AREAS)[number];
+export const HOUSEHOLD_AREA_LABEL: Record<HouseholdArea, string> = { groceries: "Groceries", cleaning: "Cleaning & supplies", maintenance: "Maintenance & home" };
+export const SHOP_AREA: Record<ShopCategory, HouseholdArea> = {
+  groceries: "groceries",
+  produce: "groceries",
+  meat_dairy: "groceries",
+  kitchen: "groceries",
+  cleaning: "cleaning",
+  toiletries: "cleaning",
+  laundry: "cleaning",
+  personal_care: "cleaning",
+  appliances: "maintenance",
+  furniture: "maintenance",
+  other: "maintenance",
+};
+
+export const PRIORITY3 = ["high", "medium", "low"] as const;
+export type Priority3 = (typeof PRIORITY3)[number];
+
+export const HOUSEHOLD_ROLES = ["owner", "member"] as const;
+export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
