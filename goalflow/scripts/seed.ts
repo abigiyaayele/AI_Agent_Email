@@ -20,6 +20,9 @@ import { acceptInvite, addSharedMilestone, createTogetherGoal, recordSharedProgr
 import { snapshotSharedGoals } from "../src/server/services/goal-progress";
 import { postComment, toggleReaction } from "../src/server/services/collaboration";
 import { createSharedTask, setSharedTaskDone } from "../src/server/services/shared-tasks";
+import { BillSchema, MoneySettingsSchema, SavingsGoalSchema, TransactionSchema } from "../src/lib/validation/money";
+import { addMonths } from "../src/lib/domain/money";
+import { categoryIdsByName, contributeToSavings, listBills, createBill, createSavingsGoal, createTransaction, payBill, saveMoneySettings, setBudgetLimit } from "../src/server/services/money";
 
 const EMAIL = process.env.SEED_EMAIL ?? "demo@goalflow.local";
 const PASSWORD = process.env.SEED_PASSWORD ?? "goalflow-demo-password";
@@ -125,9 +128,71 @@ async function main() {
   });
 
   await seedTogether(user.id, prefs, today);
+  await seedMoney(user.id, today);
 
   console.log(`Seeded ${EMAIL} / ${PASSWORD} (timezone ${TZ}).`);
   await closeDb();
+}
+
+/** Six months of income and spending in ETB, budgets, savings goals and bills for Money & Budgeting. */
+async function seedMoney(userId: string, today: string) {
+  await saveMoneySettings(userId, MoneySettingsSchema.parse({ currency: "ETB", monthlyIncome: 45000, method: "50_30_20", carryOver: "on", rates: { USD: 155 } }));
+  const names = ["Salary", "Freelance income", "Food and groceries", "Transportation", "Rent", "Utilities", "Health and fitness", "Shopping", "Entertainment", "Family support", "Education"];
+  const c = await categoryIdsByName(userId, names);
+  const id = (n: string) => c.get(n.toLowerCase())!;
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  const day = (month: string, d: number) => `${month.slice(0, 8)}${String(d).padStart(2, "0")}`;
+  const add = (kind: "income" | "expense", amount: number, cat: string, date: string, title: string, paymentMethod = "mobile_money", currency = "ETB") =>
+    date <= today ? createTransaction(userId, TransactionSchema.parse({ kind, amount, currency, categoryId: id(cat), date, title, paymentMethod })) : null;
+  for (let i = 5; i >= 0; i--) {
+    const m = addMonths(thisMonth, -i);
+    const wobble = (n: number) => Math.round(n * (0.85 + ((i * 37) % 30) / 100));
+    await add("income", 45000, "Salary", day(m, 1), "Monthly salary", "bank_transfer");
+    if (i % 2 === 0) await add("income", 120, "Freelance income", day(m, 12), "Logo design project", "bank_transfer", "USD");
+    // The last two months' rent is recorded by paying the Rent bill below.
+    if (i > 1) await add("expense", 12000, "Rent", day(m, 2), "Rent", "bank_transfer");
+    for (const d of [3, 10, 17, 24]) await add("expense", wobble(1900), "Food and groceries", day(m, d), d === 3 ? "Monthly groceries" : "Market: fruit and vegetables", "cash");
+    await add("expense", wobble(1600), "Transportation", day(m, 6), "Ride-hailing and taxis");
+    if (i > 1) await add("expense", wobble(1450), "Utilities", day(m, 8), "Electricity and water");
+    if (i > 1) await add("expense", 1500, "Health and fitness", day(m, 5), "Gym membership", "card");
+    await add("expense", wobble(2600), "Shopping", day(m, 14), i % 2 ? "New shoes" : "Clothes");
+    await add("expense", wobble(1300), "Entertainment", day(m, 20), "Cinema and dinner out", "card");
+    await add("expense", 3000, "Family support", day(m, 4), "Support for mum");
+    if (i % 3 === 0) await add("expense", 2200, "Education", day(m, 15), "Online course", "card");
+  }
+  for (const [cat, amount] of [["Food and groceries", 8000], ["Transportation", 1800], ["Rent", 12000], ["Utilities", 1600], ["Shopping", 2500], ["Entertainment", 1500], ["Family support", 3000]] as const) {
+    await setBudgetLimit(userId, id(cat), addMonths(thisMonth, -2), amount);
+  }
+  const goals = [
+    { name: "Emergency fund", emoji: "🛟", color: "teal", targetAmount: 150000, savedAmount: 62000, targetDate: `${Number(today.slice(0, 4)) + 1}-06-30`, monthlyContribution: 6000, priority: "high" },
+    { name: "New MacBook", emoji: "💻", color: "violet", targetAmount: 180000, savedAmount: 54000, targetDate: `${Number(today.slice(0, 4)) + 1}-09-30`, monthlyContribution: 9000, priority: "medium" },
+    { name: "Trip to Zanzibar", emoji: "🏖️", color: "sky", targetAmount: 90000, savedAmount: 21000, targetDate: `${Number(today.slice(0, 4)) + 1}-12-15`, monthlyContribution: 4000, priority: "medium" },
+  ] as const;
+  for (const g of goals) {
+    // Saved before this year's history, then one contribution a month for the last six months.
+    const sg = await createSavingsGoal(userId, SavingsGoalSchema.parse({ ...g, savedAmount: g.savedAmount - 5 * g.monthlyContribution, currency: "ETB", linkGoal: g.name !== "Trip to Zanzibar" }), today);
+    for (let i = 5; i >= 0; i--) {
+      const d = day(addMonths(thisMonth, -i), 3);
+      if (d <= today) await contributeToSavings(userId, sg.id, { amount: g.monthlyContribution, date: d, record: true });
+    }
+  }
+  const bill = (name: string, emoji: string, amount: number, cat: string, monthDay: number, extra: Record<string, unknown> = {}) =>
+    createBill(userId, BillSchema.parse({ name, emoji, amount, currency: "ETB", categoryId: id(cat), repeatUnit: "month", repeatEvery: 1, monthDay, startDate: day(addMonths(thisMonth, -1), monthDay), remindDaysBefore: 2, ...extra }));
+  const rent = await bill("Rent", "🏠", 12000, "Rent", 2);
+  const internet = await bill("Internet", "🌐", 1500, "Utilities", 28);
+  await bill("Electricity", "💡", 900, "Utilities", 8);
+  await bill("Water", "💧", 350, "Utilities", 10, { repeatEvery: 2 });
+  await bill("Gym membership", "💪", 1500, "Health and fitness", 5);
+  await createBill(userId, BillSchema.parse({ name: "Streaming", emoji: "🎬", amount: 7.99, currency: "USD", categoryId: id("Entertainment"), repeatUnit: "month", repeatEvery: 1, startDate: addDays(today, 3), remindDaysBefore: 1 }));
+  // Last month's bills were paid on time; this month's internet is still waiting.
+  // Every bill was paid on its due date, except this month's internet, which is still waiting.
+  for (const b of await listBills(userId)) {
+    let next = b.nextDue;
+    while (next && next < today && !(b.id === internet.id && next >= thisMonth)) {
+      await payBill(userId, b.id, { amount: b.amount, date: next, paymentMethod: b.id === rent.id ? "bank_transfer" : "mobile_money" });
+      next = (await listBills(userId)).find((x) => x.id === b.id)!.nextDue;
+    }
+  }
 }
 
 /** Demo people for the Together screens. They share the demo password. */

@@ -16,6 +16,7 @@ import {
   History,
   HeartHandshake,
   LayoutDashboard,
+  Leaf,
   ListTodo,
   Mail,
   Menu,
@@ -29,6 +30,7 @@ import {
   Target,
   TrendingUp,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { cn } from "@/components/ui";
@@ -81,6 +83,14 @@ export const TOGETHER_GROUP: NavGroup = {
   ],
 };
 
+export const LIFESTYLE_GROUP: NavGroup = {
+  group: "lifestyle",
+  label: "Lifestyle",
+  icon: Leaf,
+  tone: "teal",
+  items: [{ href: "/lifestyle/money", label: "Money & Budgeting", icon: Wallet, tone: "green" }],
+};
+
 export const NAV_TREE: NavEntry[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, tone: "indigo" },
   { href: "/today", label: "My Day", icon: Sun, tone: "sun" },
@@ -90,6 +100,7 @@ export const NAV_TREE: NavEntry[] = [
   TOGETHER_GROUP,
   { href: "/notes", label: "Notes & Journal", icon: BookOpen, tone: "pink" },
   TRACKING_GROUP,
+  LIFESTYLE_GROUP,
   { href: "/time", label: "Timesheet", icon: Clock, tone: "violet" },
   { href: "/chat", label: "Chat", icon: MessageCircle, tone: "sky" },
   { href: "/settings", label: "Settings", icon: Settings, tone: "slate" },

@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
   bigint,
+  numeric,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import {
@@ -52,6 +53,14 @@ import {
   COLLAB_EVENTS,
   COLLAB_FREQUENCIES,
   MILESTONE_KINDS,
+  BUDGET_BUCKETS,
+  BUDGET_METHODS,
+  HABIT_COLORS as LIFESTYLE_COLORS,
+  PAYMENT_METHODS,
+  REPEAT_UNITS,
+  SAVINGS_PRIORITIES,
+  TXN_KINDS,
+  type BudgetBucket,
 } from "@/lib/constants";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
@@ -1218,6 +1227,169 @@ export const auditEvents = pgTable(
     index("audit_user_idx").on(t.userId, t.createdAt),
   ],
 );
+
+// ---------------------------------------------------------------- lifestyle: money
+
+const money = (name: string) => numeric(name, { precision: 14, scale: 2, mode: "number" });
+
+/** A person's money settings: main currency, exchange rates, monthly income and budget method. */
+export const moneySettings = pgTable("money_settings", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** Main currency: totals, budgets and charts are shown in it. */
+  currency: text("currency").notNull().default("ETB"),
+  /** Value of one unit of each other currency in the main currency, e.g. { "USD": 155 }. */
+  rates: jsonb("rates").$type<Record<string, number>>().notNull().default({}),
+  /** Expected monthly income in the main currency (the base for percentage budgets). */
+  monthlyIncome: money("monthly_income"),
+  method: text("method", { enum: BUDGET_METHODS }).notNull().default("50_30_20"),
+  /** Percentages for the "custom" method. */
+  customSplit: jsonb("custom_split").$type<Partial<Record<BudgetBucket, number>>>(),
+  /** Unused category budget is added to next month's. */
+  carryOver: boolean("carry_over").notNull().default(false),
+  updatedAt: updatedAt(),
+});
+
+export const moneyCategories = pgTable(
+  "money_categories",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: TXN_KINDS }).notNull(),
+    emoji: text("emoji").notNull().default("✨"),
+    color: text("color", { enum: LIFESTYLE_COLORS }).notNull().default("violet"),
+    /** Needs, wants or savings, for 50/30/20-style plans. Null for income. */
+    bucket: text("bucket", { enum: BUDGET_BUCKETS }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("money_categories_user_idx").on(t.userId),
+    uniqueIndex("money_categories_name_idx").on(t.userId, t.kind, sql`lower(${t.name})`),
+  ],
+);
+
+export const savingsGoals = pgTable(
+  "savings_goals",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The matching goal in the goal hierarchy, kept in step with the saved amount. */
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    emoji: text("emoji").notNull().default("🐷"),
+    color: text("color", { enum: LIFESTYLE_COLORS }).notNull().default("green"),
+    currency: text("currency").notNull(),
+    targetAmount: money("target_amount").notNull(),
+    savedAmount: money("saved_amount").notNull().default(0),
+    targetDate: date("target_date"),
+    monthlyContribution: money("monthly_contribution"),
+    priority: text("priority", { enum: SAVINGS_PRIORITIES }).notNull().default("medium"),
+    notes: text("notes").notNull().default(""),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("savings_goals_user_idx").on(t.userId)],
+);
+
+/** Recurring expenses (rent, internet, subscriptions). `next_due` moves on each time one is paid. */
+export const bills = pgTable(
+  "bills",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    emoji: text("emoji").notNull().default("🧾"),
+    amount: money("amount").notNull(),
+    currency: text("currency").notNull(),
+    categoryId: uuid("category_id").references(() => moneyCategories.id, { onDelete: "set null" }),
+    repeatUnit: text("repeat_unit", { enum: REPEAT_UNITS }).notNull().default("month"),
+    repeatEvery: integer("repeat_every").notNull().default(1),
+    weekdays: integer("weekdays").array(),
+    monthDay: integer("month_day"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date"),
+    /** The next unpaid due date; null once the bill has ended. */
+    nextDue: date("next_due"),
+    /** Days before the due date to remind; null for no reminder. */
+    remindDaysBefore: integer("remind_days_before"),
+    paymentMethod: text("payment_method", { enum: PAYMENT_METHODS }),
+    notes: text("notes").notNull().default(""),
+    lastPaidOn: date("last_paid_on"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("bills_user_due_idx").on(t.userId, t.nextDue)],
+);
+
+export const moneyTransactions = pgTable(
+  "money_transactions",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: TXN_KINDS }).notNull(),
+    amount: money("amount").notNull(),
+    currency: text("currency").notNull(),
+    categoryId: uuid("category_id").references(() => moneyCategories.id, { onDelete: "set null" }),
+    /** Local calendar date of the payment. */
+    date: date("date").notNull(),
+    title: text("title").notNull().default(""),
+    note: text("note").notNull().default(""),
+    paymentMethod: text("payment_method", { enum: PAYMENT_METHODS }),
+    /** Set when the transaction paid a bill (marking a bill paid records it). */
+    billId: uuid("bill_id").references(() => bills.id, { onDelete: "set null" }),
+    /** Set when the money went into a savings goal. */
+    savingsGoalId: uuid("savings_goal_id").references(() => savingsGoals.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("money_transactions_user_date_idx").on(t.userId, t.date),
+    index("money_transactions_category_idx").on(t.categoryId),
+  ],
+);
+
+/**
+ * A category's spending limit from `month` on. A month without its own row uses the latest
+ * earlier one, so a limit stays until it is changed.
+ */
+export const moneyBudgets = pgTable(
+  "money_budgets",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => moneyCategories.id, { onDelete: "cascade" }),
+    /** First day of the month the limit starts in. */
+    month: date("month").notNull(),
+    amount: money("amount").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("money_budgets_month_idx").on(t.userId, t.categoryId, t.month)],
+);
+
+export type MoneySettings = typeof moneySettings.$inferSelect;
+export type MoneyCategory = typeof moneyCategories.$inferSelect;
+export type MoneyTransaction = typeof moneyTransactions.$inferSelect;
+export type SavingsGoal = typeof savingsGoals.$inferSelect;
+export type Bill = typeof bills.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Preferences = typeof userPreferences.$inferSelect;

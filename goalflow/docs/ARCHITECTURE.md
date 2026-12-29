@@ -186,6 +186,19 @@ works as the database: paste its connection string) with **built-in session auth
   in-process scheduler and `/api/cron/reminders` all run `runCollabJobs()` (held pushes, summaries,
   snapshots).
 
+- **Lifestyle: Money & Budgeting** (`src/server/services/money.ts`, `/lifestyle/money/*`, migration
+  `0019_money.sql`): `money_settings` (main currency, exchange rates into it, monthly income, budget
+  method, carry-over), `money_categories` (starter set created on first use; income or expense; needs,
+  wants or savings bucket), `money_transactions` (amounts are `numeric(14,2)`, each in its own currency;
+  totals convert with the person's rates and list unconverted currencies separately), `money_budgets`
+  (a category's limit from a month on; later months reuse the latest earlier row), `savings_goals` and
+  `bills`. Repeats for bills (and later chores and shopping) use `lib/domain/repeat.ts`: every N days,
+  weeks, months or years on calendar dates, with weekdays, a day of the month and an end date. Paying a
+  bill records an expense and moves `next_due` on; bill reminders run with the shared-goal jobs and
+  are deduplicated by fire key (`bill:<id>:<due date>`), as are budget alerts
+  (`budget:<category>:<month>:near|over`). A savings goal can keep a measured yearly "finances" goal in
+  the hierarchy in step with its saved amount. Every table is scoped by `user_id` with RLS.
+
 ## Data model
 
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,
