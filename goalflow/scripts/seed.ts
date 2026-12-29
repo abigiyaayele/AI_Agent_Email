@@ -22,6 +22,9 @@ import { postComment, toggleReaction } from "../src/server/services/collaboratio
 import { createSharedTask, setSharedTaskDone } from "../src/server/services/shared-tasks";
 import { BillSchema, MoneySettingsSchema, SavingsGoalSchema, TransactionSchema } from "../src/lib/validation/money";
 import { addMonths } from "../src/lib/domain/money";
+import { ChoreSchema, HouseholdSchema, InventorySchema, ShoppingItemSchema, ShoppingListSchema } from "../src/lib/validation/household";
+import { CHORE_PRESETS } from "../src/lib/constants";
+import * as hh from "../src/server/services/household";
 import { categoryIdsByName, contributeToSavings, listBills, createBill, createSavingsGoal, createTransaction, payBill, saveMoneySettings, setBudgetLimit } from "../src/server/services/money";
 
 const EMAIL = process.env.SEED_EMAIL ?? "demo@goalflow.local";
@@ -129,6 +132,7 @@ async function main() {
 
   await seedTogether(user.id, prefs, today);
   await seedMoney(user.id, today);
+  await seedHousehold(user.id, today);
 
   console.log(`Seeded ${EMAIL} / ${PASSWORD} (timezone ${TZ}).`);
   await closeDb();
@@ -193,6 +197,97 @@ async function seedMoney(userId: string, today: string) {
       next = (await listBills(userId)).find((x) => x.id === b.id)!.nextDue;
     }
   }
+}
+
+/**
+ * A shared household for the demo user, Sam (who joins by invite) and Lily (no account): two weeks of
+ * chores done between them, a repeating grocery list, finished trips over the last months and an inventory.
+ */
+async function seedHousehold(userId: string, today: string) {
+  const [sam] = await db().select().from(s.users).where(eq(s.users.email, DEMO_FRIENDS[0]!.email));
+  if (sam) await hh.leaveHousehold(sam.id).catch(() => {});
+  await hh.createHousehold(userId, HouseholdSchema.parse({ name: "Our home", size: 3, currency: "ETB", budgetTotal: 14000, budgetGroceries: 10000, budgetCleaning: 2500, budgetMaintenance: 1500 }), "Demo User");
+  if (sam) await hh.acceptInvite(sam.id, await hh.createInvite(userId), "Sam");
+  await hh.addPerson(userId, { name: "Lily", color: "orange" });
+  const ctx = (await hh.myHousehold(userId))!;
+  const [me, partner, kid] = [ctx.me, ctx.members.find((m) => m.name === "Sam"), ctx.members.find((m) => m.name === "Lily")];
+  const start = addDays(today, -14);
+  const picks = ["Wash the dishes", "Clean the kitchen", "Sweep and mop", "Vacuum", "Clean the bathroom", "Do the laundry", "Change bed sheets", "Take out the trash", "Grocery shopping", "Water the plants", "Clean the refrigerator", "Deep clean the house"];
+  const who = [me, partner, me, partner, me, partner, me, kid, partner, kid, me, partner];
+  const chores = await hh.createChores(
+    userId,
+    picks.map((t, i) => {
+      const p = CHORE_PRESETS.find((x) => x.title === t)!;
+      return ChoreSchema.parse({ title: t, category: p.category, estimatedMinutes: p.minutes, startDate: p.unit === "month" ? addDays(today, i) : p.unit === "week" && !p.weekdays ? addDays(start, i % 6) : start, repeatUnit: p.unit, repeatEvery: p.every, weekdays: p.weekdays ?? [], assigneeId: who[i]?.id ?? null, remind: i % 3 === 0, priority: t === "Clean the bathroom" ? "high" : "medium" });
+    }),
+  );
+  await hh.createChore(userId, ChoreSchema.parse({ title: "Fix the dripping tap", category: "maintenance", estimatedMinutes: 30, startDate: addDays(today, 2), dueTime: "18:00", assigneeId: partner?.id ?? null, priority: "high", notes: "Washers are in the drawer under the sink." }));
+  // Two weeks of history, shared between the two adults; the bathroom was missed and is overdue.
+  for (const [n, c] of chores.entries()) {
+    let next = c.nextDue;
+    let k = 0;
+    while (next && next < today && c.title !== "Clean the bathroom") {
+      const by = sam && (c.assigneeId === partner?.id || (k + n) % 3 === 0) ? sam.id : userId;
+      next = (await hh.completeChore(by, c.id, next, { skip: c.title === "Vacuum" && k === 0 })).nextDue;
+      k++;
+    }
+  }
+  // Part of today is already done.
+  for (const c of chores.filter((x) => ["Wash the dishes", "Water the plants", "Take out the trash"].includes(x.title))) {
+    const [now] = await db().select().from(s.chores).where(eq(s.chores.id, c.id));
+    if (now?.nextDue === today) await hh.completeChore(c.title === "Wash the dishes" ? userId : (sam?.id ?? userId), c.id, today);
+  }
+
+  const list = (input: Record<string, unknown>, items: Record<string, unknown>[]) =>
+    hh.createShoppingList(userId, ShoppingListSchema.parse(input), items.map((i) => ShoppingItemSchema.parse(i)));
+  const weekly = [
+    { name: "Teff injera", category: "groceries", quantity: 10, unit: "pcs", estimatedPrice: 250 },
+    { name: "Tomatoes", category: "produce", quantity: 2, unit: "kg", estimatedPrice: 120 },
+    { name: "Onions", category: "produce", quantity: 3, unit: "kg", estimatedPrice: 150 },
+    { name: "Eggs", category: "meat_dairy", quantity: 12, unit: "pcs", estimatedPrice: 180 },
+    { name: "Milk", category: "meat_dairy", quantity: 3, unit: "l", estimatedPrice: 210 },
+    { name: "Bananas", category: "produce", quantity: 1, unit: "kg", estimatedPrice: 60 },
+  ];
+  await list({ name: "Weekly market", emoji: "🥬", isTemplate: true, repeatUnit: "week", repeatEvery: 1, weekdays: [6], startDate: addDays(today, 1) }, weekly);
+  await list({ name: "Monthly cleaning supplies", emoji: "🧽", isTemplate: true, repeatUnit: "month", repeatEvery: 1, monthDay: 1, startDate: addDays(today, 3) }, [
+    { name: "Dish soap", category: "cleaning", quantity: 2, unit: "bottles", estimatedPrice: 160 },
+    { name: "Laundry powder", category: "laundry", quantity: 1, unit: "kg", estimatedPrice: 350 },
+    { name: "Bleach", category: "cleaning", quantity: 1, unit: "l", estimatedPrice: 120 },
+    { name: "Toilet paper", category: "toiletries", quantity: 12, unit: "rolls", estimatedPrice: 420 },
+  ]);
+  // Finished trips for the last six months, so spending has a history (not recorded in Money again: seedMoney has groceries).
+  for (let i = 6; i >= 1; i--) {
+    for (const [d, items, name] of [
+      [i * 30 - 2, weekly, "Weekly market"],
+      [i * 30 - 10, [...weekly, { name: "Cooking oil", category: "groceries", quantity: 3, unit: "l", estimatedPrice: 900 }], "Big shop"],
+      [i * 30 - 5, [{ name: "Dish soap", category: "cleaning", quantity: 2, unit: "bottles", estimatedPrice: 160 }, { name: "Toilet paper", category: "toiletries", quantity: 12, unit: "rolls", estimatedPrice: 420 }, ...(i % 3 === 0 ? [{ name: "Light bulbs", category: "appliances", quantity: 4, unit: "pcs", estimatedPrice: 600 }] : [])], "Supplies"],
+    ] as const) {
+      const on = addDays(today, -d);
+      const l = await list({ name, emoji: name === "Supplies" ? "🧽" : "🛒", shopOn: on }, items as Record<string, unknown>[]);
+      for (const [j, it] of (await db().select().from(s.shoppingItems).where(eq(s.shoppingItems.listId, l.id))).entries()) {
+        await hh.setPurchased(userId, it.id, true, on, Math.round((it.estimatedPrice ?? 0) * (0.9 + ((i + j) % 4) * 0.08)));
+      }
+      await hh.completeList(sam && i % 2 ? sam.id : userId, l.id, on, { record: false });
+    }
+  }
+  const open = await list({ name: "Saturday market", emoji: "🛒", shopOn: addDays(today, 2) }, [...weekly, { name: "Coffee beans", category: "groceries", quantity: 1, unit: "kg", estimatedPrice: 700, priority: "high" }, { name: "Spinach", category: "produce", quantity: 2, unit: "bunches", estimatedPrice: 40 }]);
+  const firstTwo = (await db().select().from(s.shoppingItems).where(eq(s.shoppingItems.listId, open.id))).slice(0, 2);
+  for (const it of firstTwo) await hh.setPurchased(userId, it.id, true, today, it.estimatedPrice);
+
+  const inv = (name: string, category: string, quantity: number, unit: string, minQuantity: number, estimatedCost: number, extra: Record<string, unknown> = {}) =>
+    hh.createInventory(userId, InventorySchema.parse({ name, category, quantity, unit, minQuantity, estimatedCost, ...extra }));
+  // Lists above topped some of these up by name; set the real amounts afterwards.
+  for (const it of await db().select().from(s.inventoryItems).where(eq(s.inventoryItems.householdId, ctx.household.id))) await db().delete(s.inventoryItems).where(eq(s.inventoryItems.id, it.id));
+  await inv("Teff flour", "groceries", 8, "kg", 5, 1100, { repeatUnit: "month", repeatEvery: 1, lastPurchased: addDays(today, -20) });
+  await inv("Rice", "groceries", 1, "kg", 2, 180);
+  await inv("Cooking oil", "groceries", 2, "l", 1, 300, { repeatUnit: "month", repeatEvery: 1, lastPurchased: addDays(today, -10) });
+  await inv("Berbere", "groceries", 0.5, "kg", 0.25, 400);
+  await inv("Toilet paper", "toiletries", 3, "rolls", 4, 35);
+  await inv("Dish soap", "cleaning", 1, "bottles", 1, 80);
+  await inv("Laundry powder", "laundry", 2, "kg", 1, 350);
+  await inv("Bath soap", "personal_care", 0, "bars", 2, 45);
+  await inv("Light bulbs", "appliances", 3, "pcs", 2, 150);
+  await inv("Coffee beans", "groceries", 0.5, "kg", 0.5, 700, { repeatUnit: "week", repeatEvery: 2, lastPurchased: addDays(today, -12) });
 }
 
 /** Demo people for the Together screens. They share the demo password. */

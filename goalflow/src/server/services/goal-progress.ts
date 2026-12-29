@@ -8,6 +8,7 @@ import * as s from "@/server/db/schema";
 import { deliverDuePushes, sendDigests } from "./collab-notify";
 import { snapshotGoal } from "./goals";
 import { sendBillReminders } from "./money";
+import { runHouseholdJobs } from "./household";
 import { listSharedGoals, requireGoalAccess } from "./shared-goals";
 
 /**
@@ -184,13 +185,15 @@ export async function snapshotSharedGoals(now = new Date()) {
 
 /** Everything the scheduler runs for shared goals, each step isolated so one failure doesn't stop the rest. */
 export async function runCollabJobs(now = new Date()) {
-  const out = { pushes: 0, digests: 0, snapshots: 0, bills: 0 };
+  const out = { pushes: 0, digests: 0, snapshots: 0, bills: 0, household: 0 };
   const steps: [keyof typeof out, () => Promise<number>][] = [
     ["pushes", () => deliverDuePushes(now)],
     ["digests", () => sendDigests(now)],
     ["snapshots", () => snapshotSharedGoals(now)],
     // Not a shared-goal job, but it runs on the same schedulers: bill reminders from Money & Budgeting.
     ["bills", () => sendBillReminders(now)],
+    // Household: repeating shopping lists, chore reminders and low-stock alerts.
+    ["household", () => runHouseholdJobs(now)],
   ];
   for (const [k, fn] of steps) {
     try {

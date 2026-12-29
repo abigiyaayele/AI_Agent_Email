@@ -9,6 +9,7 @@ import { forgetUser } from "@/server/auth/auth-cache";
 import { audit } from "./audit";
 import { syncAllHabitReminders, syncSystemReminders } from "./reminders";
 import { handOverSharedGoals } from "./shared-goals";
+import { exportHousehold } from "./household";
 
 export class AccountError extends Error {}
 
@@ -218,6 +219,7 @@ export async function exportUserData(userId: string) {
     yearVisions,
     sharedGoalMemberships,
     money: { settings: moneySettings[0] ?? null, categories: moneyCategories, transactions: moneyTransactions, budgets: moneyBudgets, savingsGoals, bills },
+    household: await exportHousehold(userId),
   };
 }
 

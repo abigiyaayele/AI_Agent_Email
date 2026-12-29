@@ -199,6 +199,24 @@ works as the database: paste its connection string) with **built-in session auth
   (`budget:<category>:<month>:near|over`). A savings goal can keep a measured yearly "finances" goal in
   the hierarchy in step with its saved amount. Every table is scoped by `user_id` with RLS.
 
+- **Lifestyle: Household** (`src/server/services/household.ts`, `/lifestyle/household/*`, migration
+  `0020_household.sql`): a household is shared, so its rows hang off `household_id` instead of
+  `user_id`. `households` (name, size, currency, monthly budget in total and per area),
+  `household_members` (people with an account, or names only for children and helpers; one active
+  household per account), `household_invites` (a SHA-256 of a random token, 5 uses, 7 days),
+  `chores` (any repeat from `lib/domain/repeat.ts`, or once; `next_due` moves on when it's done or
+  skipped, and a late chore jumps to its next date after today), `chore_logs` (who did which due date),
+  `shopping_lists` (a list for a trip, or a template that makes a fresh list three days before each
+  date, once per template and date), `shopping_items` and `inventory_items` (minimum quantity and a
+  usual buying interval). Every service call resolves the person's household first and filters by
+  it; RLS policies use `goalflow_in_household(household_id)`, a SECURITY DEFINER function, so a
+  member sees exactly their household's rows. Finishing a list claims it with a conditional update
+  (no double finish), tops up inventory by link or by name, can record one expense in the finisher's
+  own Money & Budgeting, and sends a monthly over-budget alert per area (`hh-budget:...`).
+  `runHouseholdJobs` runs with the shared-goal jobs: lists from templates, chore reminders on the day
+  (`chore:<id>:<date>:<user>`) and low-stock alerts (`stock:<id>:<last bought>:<user>`). My Day shows
+  the chores due, yours first; the data export includes the household.
+
 ## Data model
 
 See `src/server/db/schema.ts`. Tables: users, sessions, rate_limits, user_preferences, schedules,

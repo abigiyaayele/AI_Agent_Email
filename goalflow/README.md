@@ -73,7 +73,14 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
   it went"; monthly category limits with 50/30/20, 70/20/10, 60/20/20 or your own split, optional
   carry-over and alerts at 80% and over; savings goals with a monthly plan that can join the Goal
   Hierarchy; recurring bills on any schedule (every N days, weeks, months or years) with reminders,
-  "mark paid" and a My Day card. Household and Travel follow in later releases.
+  "mark paid" and a My Day card.
+- **Lifestyle → Household:** a home shared by invite link with a partner, family or roommates (plus
+  people without an account, such as children). Chores from 18 common presets or your own, on any
+  schedule, with assignees, reminders, skip and undo, a week view, progress and a fair split by
+  minutes; shopping lists with prices, repeating lists that make themselves, and "finish shopping"
+  that tops up the inventory and can record the expense in Money & Budgeting; an inventory with
+  minimums and low-stock alerts; household spending by week, month and year against area budgets.
+  Today's chores show on My Day. Travel follows in a later release.
 - **Account:** sessions with rate limiting, every query scoped to the signed-in user, JSON export
   and account deletion. Installable as a PWA with an offline page.
 

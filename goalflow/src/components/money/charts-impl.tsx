@@ -73,3 +73,23 @@ export function DailySpendChart({ data, currency, budget }: { data: { label: str
     </div>
   );
 }
+
+/** Household spending per month, stacked by area (groceries, cleaning, maintenance). */
+export function AreaSpendChart({ data, currency }: { data: { label: string; groceries: number; cleaning: number; maintenance: number }[]; currency: string }) {
+  return (
+    <div className="h-60 w-full" role="img" aria-label={`Household spending per month: ${data.map((d) => `${d.label} ${formatMoney(d.groceries + d.cleaning + d.maintenance, currency)}`).join("; ")}`}>
+      <ResponsiveContainer>
+        <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: -8 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={48} tickFormatter={compact} />
+          <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--surface-2)" }} formatter={(v) => formatMoney(Number(v), currency)} />
+          <Legend wrapperStyle={legendStyle} />
+          <Bar dataKey="groceries" name="Groceries" stackId="a" fill="var(--series-3)" maxBarSize={26} />
+          <Bar dataKey="cleaning" name="Cleaning & supplies" stackId="a" fill="var(--series-1)" maxBarSize={26} />
+          <Bar dataKey="maintenance" name="Maintenance & home" stackId="a" fill="var(--pop-violet)" radius={[4, 4, 0, 0]} maxBarSize={26} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

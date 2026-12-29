@@ -54,7 +54,8 @@ const UNIT_LABEL: Record<RepeatUnit, string> = { day: "day(s)", week: "week(s)",
  * "every N days/weeks/months/years", with weekdays, a day of the month, a start and an optional end.
  * Posts `repeatUnit`, `repeatEvery`, `weekdays[]`, `monthDay`, `startDate` and `endDate`.
  */
-export function RepeatPicker({ value, startLabel = "First due date", allowEnd = true }: { value: RepeatValue; startLabel?: string; allowEnd?: boolean }) {
+export function RepeatPicker({ value, startLabel = "First due date", allowEnd = true, allowOnce = false }: { value: RepeatValue & { once?: boolean }; startLabel?: string; allowEnd?: boolean; allowOnce?: boolean }) {
+  const [once, setOnce] = useState(Boolean(allowOnce && value.once));
   const [unit, setUnit] = useState<RepeatUnit>(value.unit);
   const [every, setEvery] = useState(value.every);
   const [weekdays, setWeekdays] = useState<number[]>(value.weekdays);
@@ -66,6 +67,11 @@ export function RepeatPicker({ value, startLabel = "First due date", allowEnd = 
     <fieldset className="space-y-3 rounded-xl border border-border p-3">
       <legend className="px-1 text-sm font-medium">Repeats</legend>
       <div className="flex flex-wrap gap-1.5">
+        {allowOnce ? (
+          <button type="button" onClick={() => setOnce(true)} className={cn("rounded-full border px-2.5 py-1 text-xs", once ? "border-accent bg-accent-soft font-medium text-accent" : "border-border hover:bg-surface-2")} aria-pressed={once}>
+            Just once
+          </button>
+        ) : null}
         {REPEAT_PRESETS.map((p, i) => (
           <button
             key={p.label}
@@ -74,20 +80,21 @@ export function RepeatPicker({ value, startLabel = "First due date", allowEnd = 
               setUnit(p.unit);
               setEvery(p.every);
               setCustom(false);
+              setOnce(false);
             }}
-            className={cn("rounded-full border px-2.5 py-1 text-xs", !custom && presetIdx === i ? "border-accent bg-accent-soft font-medium text-accent" : "border-border hover:bg-surface-2")}
-            aria-pressed={!custom && presetIdx === i}
+            className={cn("rounded-full border px-2.5 py-1 text-xs", !once && !custom && presetIdx === i ? "border-accent bg-accent-soft font-medium text-accent" : "border-border hover:bg-surface-2")}
+            aria-pressed={!once && !custom && presetIdx === i}
           >
             {p.label}
           </button>
         ))}
-        <button type="button" onClick={() => setCustom(true)} className={cn("rounded-full border px-2.5 py-1 text-xs", custom ? "border-accent bg-accent-soft font-medium text-accent" : "border-border hover:bg-surface-2")} aria-pressed={custom}>
+        <button type="button" onClick={() => (setCustom(true), setOnce(false))} className={cn("rounded-full border px-2.5 py-1 text-xs", !once && custom ? "border-accent bg-accent-soft font-medium text-accent" : "border-border hover:bg-surface-2")} aria-pressed={!once && custom}>
           Custom…
         </button>
       </div>
-      <input type="hidden" name="repeatUnit" value={unit} />
+      <input type="hidden" name="repeatUnit" value={once ? "" : unit} />
       <input type="hidden" name="repeatEvery" value={every} />
-      {custom ? (
+      {!once && custom ? (
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Every" htmlFor="repeat-every" className="w-24">
             <Input id="repeat-every" type="number" min={1} max={365} value={every} onChange={(e) => setEvery(Math.max(1, Number(e.target.value) || 1))} />
@@ -103,7 +110,7 @@ export function RepeatPicker({ value, startLabel = "First due date", allowEnd = 
           </Field>
         </div>
       ) : null}
-      {unit === "week" ? (
+      {!once && unit === "week" ? (
         <fieldset>
           <legend className="mb-1 text-xs text-muted">On these days (leave empty for the start date&apos;s weekday)</legend>
           <div className="flex flex-wrap gap-1">
@@ -125,16 +132,16 @@ export function RepeatPicker({ value, startLabel = "First due date", allowEnd = 
           </div>
         </fieldset>
       ) : null}
-      {unit === "month" ? (
+      {!once && unit === "month" ? (
         <Field label="Day of the month" htmlFor="repeat-monthday" hint="Short months use their last day. Leave empty to use the start date's day." className="max-w-48">
           <Input id="repeat-monthday" name="monthDay" type="number" min={1} max={31} value={monthDay ?? ""} onChange={(e) => setMonthDay(e.target.value ? Number(e.target.value) : null)} />
         </Field>
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={startLabel} htmlFor="repeat-start">
+        <Field label={once ? "Due date" : startLabel} htmlFor="repeat-start">
           <Input id="repeat-start" name="startDate" type="date" defaultValue={value.start} required />
         </Field>
-        {allowEnd ? (
+        {allowEnd && !once ? (
           <div>
             <label className="mb-1 flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={ends} onChange={(e) => setEnds(e.target.checked)} /> Ends on a date
@@ -144,7 +151,7 @@ export function RepeatPicker({ value, startLabel = "First due date", allowEnd = 
         ) : null}
       </div>
       <p className="text-xs text-muted" aria-live="polite">
-        {describeRepeat({ unit, every, weekdays: unit === "week" ? weekdays : null, monthDay: unit === "month" ? monthDay : null })}
+        {once ? "Doesn't repeat" : describeRepeat({ unit, every, weekdays: unit === "week" ? weekdays : null, monthDay: unit === "month" ? monthDay : null })}
       </p>
     </fieldset>
   );
