@@ -135,6 +135,11 @@ function buildServer(p: Principal) {
     propose("propose_expense", "Propose recording an expense or income in Money & Budgeting, for a day that has already happened.", lt.ProposeMoneyInput, (c, i) => lt.proposeMoney(c, i, source));
     propose("propose_chore", "Propose a household chore: once or repeating daily, weekly (on chosen weekdays) or monthly, optionally for one person.", lt.ProposeChoreInput, (c, i) => lt.proposeChore(c, i, source));
     propose("propose_shopping_items", "Propose adding items to a household shopping list (the next open list, a named one, or a new list).", lt.ProposeShoppingInput, (c, i) => lt.proposeShopping(c, i, source));
+    propose("propose_budget", "Propose a monthly budget from the person's income: a 50/30/20 (or 70/20/10, 60/20/20) split, and this month's category limits from it.", lt.ProposeBudgetInput, (c, i) => lt.proposeBudget(c, i, source));
+    propose("propose_savings_goal", "Propose a savings goal for something they want to buy or do, with the monthly amount needed when there's a date.", lt.ProposeSavingsInput, (c, i) => lt.proposeSavingsGoal(c, i, source));
+    propose("propose_chore_schedule", "Propose a weekly cleaning schedule (or a full household routine) from GoalFlow's chore presets, spread over the week and shared fairly. Skips chores they already have.", lt.ProposeChoreScheduleInput, (c, i) => lt.proposeChoreSchedule(c, i, source));
+    propose("propose_grocery_list", "Propose a new grocery list for 1 to 4 weeks: staples scaled to the household's size plus anything running low. For specific items use propose_shopping_items.", lt.ProposeGroceryInput, (c, i) => lt.proposeGroceryList(c, i, source));
+    propose("propose_trip", "Propose a trip: dates, budget, a starter packing list and a day-by-day plan. Pass plans with real activities for the place when you know them.", lt.ProposeTripInput, (c, i) => lt.proposeTrip(c, i, source));
     propose(
       "propose_habit_checkin",
       "Propose logging a habit for today or a past day: a check-in (or removing one), the day's total for amount or duration habits, or a slip for a habit to quit.",

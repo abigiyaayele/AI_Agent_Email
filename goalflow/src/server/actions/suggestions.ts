@@ -51,7 +51,15 @@ export async function acceptSuggestionAction(suggestionId: string): Promise<Acti
       revalidatePath("/lifestyle", "layout");
       revalidatePath("/today");
       revalidatePath("/calendar");
-      const where = { money: ["/lifestyle/money/transactions", "Recorded in Money & Budgeting."], chore: ["/lifestyle/household/chores", "Chore added."], shopping: [`/lifestyle/household/shopping/${res.id}`, "Added to the shopping list."] } as const;
+      const where = {
+        money: ["/lifestyle/money/transactions", "Recorded in Money & Budgeting."],
+        chore: ["/lifestyle/household/chores", "Chore added."],
+        chores: ["/lifestyle/household/chores", "Chores added."],
+        shopping: [`/lifestyle/household/shopping/${res.id}`, "Added to the shopping list."],
+        budget: ["/lifestyle/money/budget", "Budget set for the month."],
+        savings: ["/lifestyle/money/goals", "Savings goal created."],
+        trip: [`/lifestyle/travel/trips/${res.id}`, "Trip planned."],
+      } as const;
       const [href, message] = where[res.action];
       return { ok: true, data: { href }, message };
     }

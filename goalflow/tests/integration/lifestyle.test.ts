@@ -209,7 +209,7 @@ describe("lifestyle assistant", () => {
     const shop = await sendChatMessage(a, prefs, null, "Add milk, 6 eggs and bread to the shopping list");
     expect(shop.reply.toolCalls).toEqual(["propose_shopping_items"]);
     const [s2] = await db().select().from(s.aiSuggestions).where(eq(s.aiSuggestions.id, shop.reply.suggestionIds[0]!));
-    expect((s2!.payload as { items: unknown }).items).toEqual([{ name: "milk", quantity: 1 }, { name: "eggs", quantity: 6 }, { name: "bread", quantity: 1 }]);
+    expect((s2!.payload as { items: { name: string; quantity: number }[] }).items.map((i) => [i.name, i.quantity])).toEqual([["milk", 1], ["eggs", 6], ["bread", 1]]);
 
     const ch = await sendChatMessage(a, prefs, null, "Add chore Water the plants every Monday and Thursday");
     expect(ch.reply.toolCalls).toEqual(["propose_chore"]);
@@ -224,5 +224,66 @@ describe("lifestyle assistant", () => {
     expect(fair.reply.content).toMatch(/Split fairly/);
     const trip = await sendChatMessage(a, prefs, null, "How ready is my trip?");
     expect(trip.reply.toolCalls).toEqual(["get_travel"]);
+  });
+
+  it("handles the bigger plans: budget, savings goal, cleaning schedule, grocery list and trip", async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    await moneySetup(a.id);
+    await hh.createHousehold(a.id, HouseholdSchema.parse({ name: "Home", size: 2, currency: "ETB" }), "Abebe");
+    await hh.acceptInvite(b.id, await hh.createInvite(a.id), "Hana");
+    const prefs = await getPreferences(a.id);
+    const today = todayIn(prefs.timezone);
+    const say = async (text: string) => {
+      const r = await sendChatMessage(a, prefs, null, text);
+      const id = r.reply.suggestionIds[0];
+      const [row] = id ? await db().select().from(s.aiSuggestions).where(eq(s.aiSuggestions.id, id)) : [];
+      return { r, row };
+    };
+
+    const budget = await say("Create a monthly budget based on my 30,000 ETB salary");
+    expect(budget.r.reply.toolCalls).toEqual(["propose_budget"]);
+    expect(budget.row!.payload).toMatchObject({ action: "budget", monthlyIncome: 30000, currency: "ETB", method: "50_30_20", split: { needs: 15000, wants: 9000, savings: 6000 } });
+    await acceptSuggestion(a.id, budget.row!.id, "UTC");
+    const [settings] = await db().select().from(s.moneySettings).where(eq(s.moneySettings.userId, a.id));
+    expect(settings).toMatchObject({ monthlyIncome: 30000, method: "50_30_20" });
+    expect((await db().select().from(s.moneyBudgets).where(eq(s.moneyBudgets.userId, a.id))).length).toBeGreaterThan(3);
+
+    const ask = await say("Help me save for a new MacBook");
+    expect(ask.r.reply.toolCalls).toEqual([]);
+    expect(ask.r.reply.content).toMatch(/How much does new macbook cost/);
+    const save = await say("Help me save 180,000 birr for a new MacBook in 6 months");
+    expect(save.r.reply.toolCalls).toEqual(["propose_savings_goal"]);
+    expect(save.row!.payload).toMatchObject({ action: "savings", name: "New MacBook", targetAmount: 180000, currency: "ETB", emoji: "💻", monthlyContribution: 30000 });
+    await acceptSuggestion(a.id, save.row!.id, "UTC");
+    expect(await db().select().from(s.savingsGoals).where(eq(s.savingsGoals.userId, a.id))).toMatchObject([{ name: "New MacBook", targetAmount: 180000 }]);
+
+    const rota = await say("Create a weekly cleaning schedule for my house");
+    expect(rota.r.reply.toolCalls).toEqual(["propose_chore_schedule"]);
+    const chores = (rota.row!.payload as { chores: { title: string; assigneeName: string | null }[] }).chores;
+    expect(chores.map((c) => c.title)).toContain("Clean the bathroom");
+    expect(new Set(chores.map((c) => c.assigneeName))).toEqual(new Set(["Abebe", "Hana"]));
+    await acceptSuggestion(a.id, rota.row!.id, "UTC");
+    expect((await hh.listChores(a.id)).chores).toHaveLength(chores.length);
+    // Asking again only offers chores the household doesn't have.
+    expect((await say("Create a weekly cleaning schedule")).r.reply.content).toMatch(/already has all/);
+
+    const groceries = await say("Create a grocery shopping list for the next two weeks");
+    expect(groceries.r.reply.toolCalls).toEqual(["propose_grocery_list"]);
+    const items = (groceries.row!.payload as { items: { name: string; quantity: number }[] }).items;
+    expect(items.find((i) => i.name === "Eggs")!.quantity).toBe(16); // 4 a week × 2 people × 2 weeks
+    await acceptSuggestion(a.id, groceries.row!.id, "UTC");
+    expect((await hh.listShoppingLists(a.id)).lists.map((l) => l.list.name)).toContain("Groceries for 2 weeks");
+
+    const trip = await say("Plan a five-day trip to Zanzibar");
+    expect(trip.r.reply.toolCalls).toEqual(["propose_trip"]);
+    const tp = trip.row!.payload as { startDate: string; endDate: string; plans: unknown[]; destinationName: string };
+    expect(tp).toMatchObject({ action: "trip", destinationName: "Zanzibar", emoji: "🏝️", packing: true });
+    expect(tp.startDate > today).toBe(true);
+    expect(tp.plans).toHaveLength(5);
+    await acceptSuggestion(a.id, trip.row!.id, "UTC");
+    const { trips } = await tv.listTrips(a.id, today);
+    expect(trips[0]).toMatchObject({ trip: { title: "5-day trip to Zanzibar" }, destination: { name: "Zanzibar", status: "planning" } });
+    expect(trips[0]!.ready.pack.total).toBeGreaterThan(5);
   });
 });

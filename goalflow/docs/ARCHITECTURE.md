@@ -247,7 +247,11 @@ works as the database: paste its connection string) with **built-in session auth
     review pages, and the review summary (totals only are sent to the AI, never titles or notes).
     It creates nothing: Money is not set up just by looking.
   - *Assistant:* MCP read tools `get_money_summary`, `get_household`, `get_travel` and propose tools
-    `propose_expense`, `propose_chore`, `propose_shopping_items` (`mcp/lifestyle-tools.ts`). Proposals
+    `propose_expense`, `propose_chore`, `propose_shopping_items`, and for bigger plans `propose_budget`
+    (income split and this month's limits), `propose_savings_goal`, `propose_chore_schedule` (presets
+    spread over the week and shared with `fairSplit`), `propose_grocery_list` (`GROCERY_STAPLES`
+    scaled by household size and weeks, plus low stock) and `propose_trip` (destination, dates,
+    packing and a day-by-day plan) (`mcp/lifestyle-tools.ts`). Proposals
     are `ai_suggestions` of kind `lifestyle` and run only on accept (`lifestyle-suggestions.ts`). The
     built-in rules engine understands the same requests in plain language.
 

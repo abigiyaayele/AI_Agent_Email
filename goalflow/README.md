@@ -94,7 +94,10 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
 - **Lifestyle assistant:** the chat (with or without an AI key) answers "how's my budget?", "what
   chores are due?", "who should do which chores?" and "how ready is my trip?", and turns "I spent
   250 birr on lunch", "add milk and eggs to the shopping list" or "add chore take out the trash
-  every Monday" into suggestions you accept or dismiss. The same tools are on the MCP server.
+  every Monday" into suggestions you accept or dismiss. Bigger plans work the same way: "create a
+  monthly budget based on my 30,000 ETB salary", "help me save 180,000 birr for a new MacBook by
+  June", "create a weekly cleaning schedule", "make a grocery list for two weeks" and "plan a
+  five-day trip to Zanzibar". The same tools are on the MCP server.
 - **Account:** sessions with rate limiting, every query scoped to the signed-in user, JSON export
   and account deletion. Installable as a PWA with an offline page.
 
