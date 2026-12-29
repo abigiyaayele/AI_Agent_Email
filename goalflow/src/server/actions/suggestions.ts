@@ -8,11 +8,13 @@ import { GoalError } from "@/server/services/goals";
 import { HabitError } from "@/server/services/habits";
 import { ConflictError, conflictMessage, TaskError } from "@/server/services/tasks";
 import { acceptSuggestion, dismissSuggestion, SuggestionError } from "@/server/services/suggestions";
+import { HouseholdError } from "@/server/services/household";
+import { MoneyError } from "@/server/services/money";
 
 const id = z.string().uuid();
 
 function suggestionError(err: unknown, tz = "UTC"): ActionResult {
-  if (err instanceof SuggestionError || err instanceof GoalError || err instanceof TaskError || err instanceof HabitError) return { ok: false, error: err.message };
+  if (err instanceof SuggestionError || err instanceof GoalError || err instanceof TaskError || err instanceof HabitError || err instanceof HouseholdError || err instanceof MoneyError) return { ok: false, error: err.message };
   if (err instanceof ConflictError) {
     const first = conflictMessage(err, tz)[0];
     return { ok: false, error: `Nothing was changed: a task overlaps “${first?.label ?? "another item"}”${first ? ` (${first.start}–${first.end})` : ""}. Dismiss it and ask again with another time.` };
@@ -44,6 +46,14 @@ export async function acceptSuggestionAction(suggestionId: string): Promise<Acti
       revalidatePath("/dashboard");
       revalidatePath("/today");
       return { ok: true, data: { href: `/habits/${res.habitId}` }, message: "Habit log saved." };
+    }
+    if (res.kind === "lifestyle") {
+      revalidatePath("/lifestyle", "layout");
+      revalidatePath("/today");
+      revalidatePath("/calendar");
+      const where = { money: ["/lifestyle/money/transactions", "Recorded in Money & Budgeting."], chore: ["/lifestyle/household/chores", "Chore added."], shopping: [`/lifestyle/household/shopping/${res.id}`, "Added to the shopping list."] } as const;
+      const [href, message] = where[res.action];
+      return { ok: true, data: { href }, message };
     }
     if (res.kind !== "goal_plan") throw new Error("unreachable");
     revalidatePath("/goals", "layout");

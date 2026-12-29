@@ -16,8 +16,11 @@ export type CalItem = {
   timeLabel: string;
   status: string;
   priority: string;
-  kind: "task" | "commitment";
+  kind: "task" | "commitment" | "lifestyle";
   conflict?: boolean;
+  /** Lifestyle items (chores, bills, trips) link to where they're managed. */
+  href?: string;
+  tone?: "sky" | "teal" | "indigo" | "coral";
 };
 
 export type CalDay = { date: string; label: string; isToday: boolean; working: boolean };
@@ -177,31 +180,38 @@ export function WeekGrid({ days, items, fromHour, toHour }: { days: CalDay[]; it
           ))}
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted">Drag a task to a new time slot, or into the “Due” row to keep its date. Grey blocks are your fixed commitments.</p>
+      <p className="mt-2 text-xs text-muted">Drag a task to a new time slot, or into the “Due” row to keep its date. Grey blocks are your fixed commitments. Tinted ones are chores, bills and trips from Lifestyle.</p>
     </div>
   );
 }
 
 function Chip({ item, fill, onDragStart, onDragEnd }: { item: CalItem; fill?: boolean; onDragStart: () => void; onDragEnd: () => void }) {
   const commitment = item.kind === "commitment";
+  const life = item.kind === "lifestyle";
   const cls = cn(
     "block overflow-hidden rounded border px-1 py-0.5 text-[11px] leading-tight",
     fill && "h-full",
-    commitment ? "border-border bg-surface-2 text-muted" : "cursor-grab border-accent/40 bg-accent-soft active:cursor-grabbing",
+    commitment ? "border-border bg-surface-2 text-muted" : life ? cn("goal-tint border-transparent hover:underline", `pop-${item.tone ?? "sky"}`) : "cursor-grab border-accent/40 bg-accent-soft active:cursor-grabbing",
     item.priority === "critical" && !commitment && "border-l-4 border-l-danger",
-    item.status === "done" && "line-through opacity-60",
+    item.status === "done" && "line-through text-muted",
     item.conflict && "border-danger ring-1 ring-danger",
   );
   const body = (
     <>
       <span className="font-medium">{item.title}</span>
-      <span className="block opacity-75">
+      <span className={life ? "block" : "block text-muted"}>
         {item.timeLabel}
         {item.conflict ? " · overlap" : ""}
       </span>
     </>
   );
   if (commitment) return <div className={cls}>{body}</div>;
+  if (item.kind === "lifestyle")
+    return (
+      <Link href={item.href ?? "/lifestyle"} className={cls} title={item.title}>
+        {body}
+      </Link>
+    );
   return (
     <Link
       href={`/tasks/${item.id}`}

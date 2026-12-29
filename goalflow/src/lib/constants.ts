@@ -220,7 +220,7 @@ export const HABIT_MEASURE_LABEL: Record<HabitMeasure, string> = {
 };
 
 /** Kinds of saved proposals (see ai_suggestions). Each kind has its own accept handler. */
-export const SUGGESTION_KINDS = ["goal_plan", "tasks", "day_plan", "reschedule", "habit_checkin"] as const;
+export const SUGGESTION_KINDS = ["goal_plan", "tasks", "day_plan", "reschedule", "habit_checkin", "lifestyle"] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
 export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = {
   goal_plan: "Goal plan",
@@ -228,6 +228,7 @@ export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = {
   day_plan: "Day plan",
   reschedule: "Reschedule",
   habit_checkin: "Habit check-in",
+  lifestyle: "Money, household or travel",
 };
 export const SUGGESTION_STATUSES = ["pending", "accepted", "dismissed"] as const;
 export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];

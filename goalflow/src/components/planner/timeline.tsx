@@ -8,7 +8,9 @@ export type TimelineItem = {
   label: string;
   start: Date;
   end: Date;
-  kind: "task" | "commitment";
+  kind: "task" | "commitment" | "lifestyle";
+  /** Colour for lifestyle items (a `pop-*` name). */
+  tone?: string;
   status?: string;
   conflict?: boolean;
   href?: string;
@@ -56,7 +58,7 @@ export function DayTimeline({ items, dayStart, tz, fromHour = 7, toHour = 22 }: 
               key={it.id}
               className={cn(
                 "absolute overflow-hidden rounded-md border px-2 py-0.5 text-xs",
-                it.kind === "commitment" ? "border-border bg-surface-2 text-muted" : "border-accent/40 bg-accent-soft",
+                it.kind === "commitment" ? "border-border bg-surface-2 text-muted" : it.kind === "lifestyle" ? cn("goal-tint border-transparent", `pop-${it.tone ?? "sky"}`) : "border-accent/40 bg-accent-soft",
                 it.status === "done" && "line-through opacity-60",
                 it.conflict && "border-danger",
               )}

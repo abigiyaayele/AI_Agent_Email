@@ -86,6 +86,15 @@ createuser goalflow --pwprompt && createdb goalflow -O goalflow
   and documents with expiry checks; a trip budget that planned costs and real expenses (recorded in
   Money & Budgeting under Travel, in any currency) count against; savings goals for a place or trip;
   sharing with your household; reminders a week and a day before, and the trip on My Day.
+  Invite friends to a single trip by link, without them joining your household.
+- **Lifestyle everywhere:** chores (yours and anyone's), bills due and trip days and plans on the
+  calendar's day, week and month views; any daily or weekly chore can be tracked as a habit, so
+  ticking it off builds a streak; Analytics and every planning & review page show money in and
+  out, chores done and travel for the period, and review summaries mention them.
+- **Lifestyle assistant:** the chat (with or without an AI key) answers "how's my budget?", "what
+  chores are due?", "who should do which chores?" and "how ready is my trip?", and turns "I spent
+  250 birr on lunch", "add milk and eggs to the shopping list" or "add chore take out the trash
+  every Monday" into suggestions you accept or dismiss. The same tools are on the MCP server.
 - **Account:** sessions with rate limiting, every query scoped to the signed-in user, JSON export
   and account deletion. Installable as a PWA with an offline page.
 

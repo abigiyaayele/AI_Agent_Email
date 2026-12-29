@@ -38,5 +38,21 @@ test("add a dream destination, plan a trip, pack and record an expense", async (
   await exp.getByRole("button", { name: "Add expense" }).click();
   await expect(page.getByText("Park fees")).toBeVisible();
   await expect(page.getByText("28,500 ETB left")).toBeVisible();
+
+  // Invite friends to just this trip.
+  await page.getByRole("button", { name: "Invite friends" }).click();
+  const link = page.getByRole("textbox", { name: "Trip invite link" });
+  await expect(link).toHaveValue(/\/lifestyle\/travel\/join\//);
+  const url = new URL(await link.inputValue());
   await expectNoHorizontalScroll(page);
+
+  // The link opens a join page (here for the trip's own planner, who is already on it).
+  await page.goto(url.pathname);
+  await expect(page.getByRole("heading", { name: "Trip to Simien Mountains" })).toBeVisible();
+  await page.getByRole("button", { name: "Join this trip" }).click();
+  await expect(page).toHaveURL(/\/lifestyle\/travel\/trips\//);
+
+  // The trip shows on the calendar.
+  await page.goto("/calendar?view=month");
+  await expect(page.getByRole("link", { name: /Trip to Simien Mountains/ }).first()).toBeVisible();
 });

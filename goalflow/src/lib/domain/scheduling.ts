@@ -1,7 +1,7 @@
 import { PRIORITY_RANK, type Priority, type TaskStatus } from "@/lib/constants";
 import { addDays, dayBounds, isoWeekday, localToInstant } from "./periods";
 
-export type Interval = { id: string; label: string; start: Date; end: Date; kind?: "task" | "commitment" };
+export type Interval = { id: string; label: string; start: Date; end: Date; kind?: "task" | "commitment" | "lifestyle" };
 
 export function overlaps(a: { start: Date; end: Date }, b: { start: Date; end: Date }): boolean {
   return a.start < b.end && b.start < a.end;

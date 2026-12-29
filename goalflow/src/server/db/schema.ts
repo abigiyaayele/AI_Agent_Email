@@ -938,6 +938,8 @@ export const habits = pgTable(
     reminderTime: text("reminder_time"),
     /** First local date the habit counts from (streaks and consistency never look earlier). */
     startDate: date("start_date").notNull(),
+    /** A household chore this habit tracks: completing the chore checks the habit in. */
+    choreId: uuid("chore_id").references((): AnyPgColumn => chores.id, { onDelete: "set null" }),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
@@ -1714,8 +1716,46 @@ export const tripItems = pgTable(
 );
 
 export type TravelDestination = typeof travelDestinations.$inferSelect;
+/** Friends invited to one trip, without joining the trip owner's household. */
+export const tripMembers = pgTable(
+  "trip_members",
+  {
+    id: id(),
+    tripId: uuid("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("trip_members_trip_user_idx").on(t.tripId, t.userId), index("trip_members_user_idx").on(t.userId)],
+);
+
+/** Invite links to one trip. Only a SHA-256 hash of the token is stored. */
+export const tripInvites = pgTable(
+  "trip_invites",
+  {
+    id: id(),
+    tripId: uuid("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    maxUses: integer("max_uses").notNull().default(10),
+    uses: integer("uses").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("trip_invites_token_idx").on(t.tokenHash)],
+);
+
 export type Trip = typeof trips.$inferSelect;
 export type TripItem = typeof tripItems.$inferSelect;
+export type TripMember = typeof tripMembers.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Preferences = typeof userPreferences.$inferSelect;

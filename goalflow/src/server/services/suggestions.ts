@@ -14,6 +14,7 @@ import { todayIn } from "@/lib/domain/periods";
 import { getPreferences } from "./account";
 import { logHabit } from "./habits";
 import { insertQuickTask, moveTaskInTx } from "./tasks";
+import { applyLifestyle, LifestylePayloadSchema, type LifestylePayload, type LifestyleResult } from "./lifestyle-suggestions";
 
 /**
  * Saved proposals from the planner or the AI. Creating one never touches real data.
@@ -129,7 +130,8 @@ type NewSuggestion =
   | { kind: "goal_plan"; title: string; payload: z.input<typeof GoalPlanPayloadSchema>; source: Source }
   | { kind: "tasks"; title: string; payload: TasksPayload; source: Source }
   | { kind: "day_plan" | "reschedule"; title: string; payload: SchedulePayload; source: Source }
-  | { kind: "habit_checkin"; title: string; payload: HabitCheckinPayload; source: Source };
+  | { kind: "habit_checkin"; title: string; payload: HabitCheckinPayload; source: Source }
+  | { kind: "lifestyle"; title: string; payload: LifestylePayload; source: Source };
 
 const PAYLOAD_SCHEMA = {
   goal_plan: GoalPlanPayloadSchema,
@@ -137,6 +139,7 @@ const PAYLOAD_SCHEMA = {
   day_plan: SchedulePayloadSchema,
   reschedule: SchedulePayloadSchema,
   habit_checkin: HabitCheckinPayloadSchema,
+  lifestyle: LifestylePayloadSchema,
 } as const;
 
 export async function createSuggestion(userId: string, input: NewSuggestion, ex: Executor = db()) {
@@ -205,6 +208,13 @@ export function habitCheckinPayload(row: Pick<s.AiSuggestion, "kind" | "payload"
   return parsed.data;
 }
 
+export function lifestylePayload(row: Pick<s.AiSuggestion, "kind" | "payload">): LifestylePayload {
+  if (row.kind !== "lifestyle") throw new SuggestionError("This suggestion is not a Lifestyle change.");
+  const parsed = LifestylePayloadSchema.safeParse(row.payload);
+  if (!parsed.success) throw new SuggestionError("This suggestion's data is no longer valid.");
+  return parsed.data;
+}
+
 async function claimPending(tx: Executor, userId: string, id: string) {
   const [row] = await tx
     .select()
@@ -220,7 +230,8 @@ export type AcceptResult =
   | { kind: "goal_plan"; rootId: string; goals: number; tasks: number }
   | { kind: "tasks"; taskIds: string[]; tasks: number }
   | { kind: "day_plan" | "reschedule"; taskIds: string[]; moved: number; date: string | null }
-  | { kind: "habit_checkin"; habitId: string; date: string; done: boolean };
+  | { kind: "habit_checkin"; habitId: string; date: string; done: boolean }
+  | LifestyleResult;
 
 /**
  * Applies a pending suggestion on the person's approval. `edited` replaces the stored goal plan
@@ -244,6 +255,8 @@ export async function acceptSuggestion(userId: string, id: string, tz: string, e
       const prefs = await getPreferences(userId);
       await logHabit(userId, p.habitId, p.date, p.value !== undefined ? { value: p.value } : { done: p.done }, todayIn(prefs.timezone), tx);
       result = { kind: "habit_checkin", habitId: p.habitId, date: p.date, done: p.done };
+    } else if (row.kind === "lifestyle") {
+      result = await applyLifestyle(userId, lifestylePayload(row), tx);
     } else if (row.kind === "tasks") {
       const { tasks } = tasksPayload(row);
       const taskIds: string[] = [];

@@ -4,7 +4,7 @@ import { AssignSelect, ChoreButton, ChoreCheck, ChoreMenu, PersonDot, PresetChor
 import { ChoreLine, HouseholdHeader, choreValues, peopleOf } from "@/components/household/household-bits";
 import { CHORE_CATEGORIES, CHORE_CATEGORY_LABEL } from "@/lib/constants";
 import { choreState, timesPerWeek } from "@/lib/domain/household";
-import { listChores } from "@/server/services/household";
+import { choreHabitIds, listChores } from "@/server/services/household";
 import { needHousehold } from "../_lib/need";
 
 export const metadata = { title: "Chores · Household" };
@@ -23,7 +23,8 @@ export default async function ChoresPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const { user, today } = await needHousehold();
   const archived = sp.show === "archived";
-  const { ctx, chores } = await listChores(user.id, { archived });
+  const [{ ctx, chores }, habits] = await Promise.all([listChores(user.id, { archived }), choreHabitIds(user.id)]);
+  const habitState = (c: (typeof chores)[number]) => (habits.has(c.id) ? "tracked" : c.nextDue && c.repeatEvery === 1 && (c.repeatUnit === "day" || c.repeatUnit === "week") ? "can" : null);
   const people = peopleOf(ctx);
   const filtered = chores.filter(
     (c) => (!sp.who || (sp.who === "anyone" ? !c.assigneeId : sp.who === "me" ? c.assigneeId === ctx.me.id : c.assigneeId === sp.who)) && (!sp.cat || c.category === sp.cat),
@@ -114,7 +115,7 @@ export default async function ChoresPage({ searchParams }: { searchParams: Promi
                           <>
                             {people.length > 1 && !archived ? <AssignSelect id={c.id} title={c.title} value={c.assigneeId} people={people} /> : null}
                             <ChoreButton v={choreValues(c)} people={people} today={today} />
-                            <ChoreMenu id={c.id} title={c.title} repeating={Boolean(c.repeatUnit && c.nextDue)} archived={archived} />
+                            <ChoreMenu id={c.id} title={c.title} repeating={Boolean(c.repeatUnit && c.nextDue)} archived={archived} habit={habitState(c)} />
                           </>
                         }
                       />

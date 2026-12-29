@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, Check, Copy, LogOut, Minus, Pencil, Plus, RotateCcw, ShoppingCart, SkipForward, Sparkles, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Check, Copy, Flame, LogOut, Minus, Pencil, Plus, RotateCcw, ShoppingCart, SkipForward, Sparkles, Trash2, Users } from "lucide-react";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ActionForm, FieldError, SubmitButton } from "@/components/ui/action-form";
 import { ConfirmButton, Dialog } from "@/components/ui/dialog";
@@ -403,11 +404,20 @@ export function PresetChoresButton({ existing }: { existing: string[] }) {
 }
 
 
-export function ChoreMenu({ id, title, repeating, archived }: { id: string; title: string; repeating: boolean; archived?: boolean }) {
+export function ChoreMenu({ id, title, repeating, archived, habit }: { id: string; title: string; repeating: boolean; archived?: boolean; habit?: "tracked" | "can" | null }) {
   const router = useRouter();
   const { pending, act } = useAct();
   return (
     <>
+      {habit === "tracked" ? (
+        <Link href="/habits" className="inline-flex h-8 items-center rounded-md px-2 pop-orange goal-ink hover:bg-surface-2" title="Tracked as a habit" aria-label={`${title} is tracked as a habit`}>
+          <Flame size={14} aria-hidden />
+        </Link>
+      ) : habit === "can" && !archived ? (
+        <Button variant="ghost" size="sm" disabled={pending} title="Track as a habit" aria-label={`Track ${title} as a habit`} onClick={() => act(() => A.trackChoreAsHabitAction(id), (r) => r.ok && celebrate())}>
+          <Flame size={14} aria-hidden />
+        </Button>
+      ) : null}
       <Button variant="ghost" size="sm" disabled={pending} title={archived ? "Restore" : "Pause (archive)"} aria-label={`${archived ? "Restore" : "Archive"} ${title}`} onClick={() => act(() => A.archiveChoreAction(id, !archived))}>
         {archived ? <ArchiveRestore size={14} aria-hidden /> : <Archive size={14} aria-hidden />}
       </Button>

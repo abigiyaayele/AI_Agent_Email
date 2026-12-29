@@ -115,3 +115,30 @@ export async function addTripExpenseAction(tripId: string, _p: unknown, fd: Form
   if (!p.ok) return p;
   return runData(() => tv.addTripExpense(c.userId, id.parse(tripId), p.data), "Expense recorded in Money & Budgeting.");
 }
+
+// ---------------------------------------------------------------- travel friends
+
+export async function createTripInviteAction(tripId: string): Promise<ActionResult<{ token: string }>> {
+  const c = await ctx();
+  return runData(async () => ({ token: await tv.createTripInvite(c.userId, id.parse(tripId)) }), "Invite link ready.");
+}
+
+export async function revokeTripInvitesAction(tripId: string): Promise<ActionResult<unknown>> {
+  const c = await ctx();
+  return runData(() => tv.revokeTripInvites(c.userId, id.parse(tripId)), "Old links no longer work.");
+}
+
+export async function acceptTripInviteAction(token: string): Promise<ActionResult<{ tripId: string }>> {
+  const c = await ctx();
+  return runData(async () => ({ tripId: await tv.acceptTripInvite(c.userId, z.string().min(10).max(100).parse(token)) }), "You're on the trip!");
+}
+
+export async function leaveTripAction(tripId: string): Promise<ActionResult<unknown>> {
+  const c = await ctx();
+  return runData(() => tv.leaveTrip(c.userId, id.parse(tripId)), "You left the trip.");
+}
+
+export async function removeTripFriendAction(tripId: string, friendId: string): Promise<ActionResult<unknown>> {
+  const c = await ctx();
+  return runData(() => tv.removeTripFriend(c.userId, id.parse(tripId), id.parse(friendId)), "Removed from the trip.");
+}

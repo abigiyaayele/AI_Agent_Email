@@ -8,7 +8,7 @@ test("create a habit, check it off, and see the streak and calendar", async ({ p
   const dialog = page.getByRole("dialog", { name: "New habit" });
   await dialog.getByLabel("Habit").fill(name);
   await dialog.getByRole("button", { name: "Add habit" }).click();
-  await expect(page.getByRole("link", { name })).toBeVisible();
+  await expect(page.getByRole("link", { name }).first()).toBeVisible();
 
   await page.getByRole("button", { name: `Mark ${name} done today` }).click();
   await expect(page.getByRole("button", { name: new RegExp(`${name}: done today`) })).toHaveAttribute("aria-pressed", "true");
@@ -16,7 +16,7 @@ test("create a habit, check it off, and see the streak and calendar", async ({ p
   await expect(page.getByRole("button", { name: new RegExp(`${name}: done today`) })).toHaveAttribute("aria-pressed", "true");
   await expectNoHorizontalScroll(page);
 
-  await page.getByRole("link", { name }).click();
+  await page.getByRole("link", { name }).first().click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await expect(page.getByText("1 day", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("table")).toBeVisible();

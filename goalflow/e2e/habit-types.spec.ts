@@ -12,7 +12,7 @@ test("track an amount, then a habit to quit", async ({ page }) => {
   await dialog.getByLabel("Unit").fill("glasses");
   await dialog.getByLabel("Daily reminder").fill("15:00");
   await dialog.getByRole("button", { name: "Add habit" }).click();
-  await expect(page.getByRole("link", { name: water })).toBeVisible();
+  await expect(page.getByRole("link", { name: water }).first()).toBeVisible();
 
   const add = page.getByRole("button", { name: new RegExp(`Add 1 glasses to ${water}`) });
   await add.click();
