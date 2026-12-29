@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.abigiyaayele.goalflow",
+      "sha256_cert_fingerprints": [
+        "35:74:E4:BB:95:6B:5E:19:2F:4F:89:2A:C1:72:27:76:FC:CF:9C:84:68:85:2E:D3:A6:B7:1C:04:C4:29:E2:CB"
+      ]
+    }
+  }
+]

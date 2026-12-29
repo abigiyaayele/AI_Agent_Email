@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same colours as the web app's manifest (goalflow/src/app/manifest.ts). -->
+<resources>
+    <color name="brand">#2F6F5E</color>
+    <color name="background">#F7F7F5</color>
+    <color name="background_dark">#121413</color>
+    <color name="white">#FFFFFF</color>
+</resources>
