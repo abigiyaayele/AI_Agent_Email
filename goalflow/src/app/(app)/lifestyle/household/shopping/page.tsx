@@ -6,15 +6,14 @@ import { HouseholdHeader } from "@/components/household/household-bits";
 import { formatMoney } from "@/lib/domain/money";
 import { addDays, formatDate } from "@/lib/domain/periods";
 import { describeRepeat } from "@/lib/domain/repeat";
-import { generateDueLists, listShoppingLists } from "@/server/services/household";
+import { listShoppingLists } from "@/server/services/household";
 import { needHousehold } from "../_lib/need";
 
 export const metadata = { title: "Shopping · Household" };
 
 export default async function ShoppingPage() {
   const { user, ctx, today } = await needHousehold();
-  await generateDueLists(ctx.household.id, addDays(today, 3));
-  const { lists } = await listShoppingLists(user.id);
+  const { lists } = await listShoppingLists(user.id, { generateUntil: addDays(today, 3) });
   const cur = ctx.household.currency;
   const open = lists.filter((l) => !l.list.isTemplate && !l.list.completedAt);
   const done = lists.filter((l) => !l.list.isTemplate && l.list.completedAt).slice(0, 12);

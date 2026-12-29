@@ -39,14 +39,16 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const { user, prefs } = await requireAuth();
   const today = todayIn(prefs.timezone);
-  const t = await tripDetail(user.id, id, today).catch((e) => {
-    if (e instanceof TravelError) return null;
-    throw e;
-  });
+  const [t, { destinations }] = await Promise.all([
+    tripDetail(user.id, id, today).catch((e) => {
+      if (e instanceof TravelError) return null;
+      throw e;
+    }),
+    listDestinations(user.id),
+  ]);
   if (!t) notFound();
   const { trip, items, money, ready } = t;
   const cur = trip.currency;
-  const { destinations } = await listDestinations(user.id);
   const days = eachTripDate(trip);
   const plans = items.filter((i) => i.kind === "plan");
   const bookings = items.filter((i) => i.kind === "booking");
