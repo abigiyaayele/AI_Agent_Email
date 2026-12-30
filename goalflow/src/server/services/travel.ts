@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime } from "luxon";
+import { cache } from "react";
 import { PACKING_PRESET, type Currency } from "@/lib/constants";
 import { round2, toBase } from "@/lib/domain/money";
 import { todayIn } from "@/lib/domain/periods";
@@ -11,7 +12,7 @@ import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
 import { deliverNotification } from "@/server/notifications/deliver";
 import { audit } from "./audit";
-import { myHousehold } from "./household";
+import { householdIdOf, myHousehold } from "./household";
 import { createCategory, createSavingsGoal, createTransaction, moneySetup } from "./money";
 
 export class TravelError extends Error {
@@ -24,10 +25,10 @@ export class TravelError extends Error {
 }
 
 /** Who the person is for travel: themselves, plus their household for anything shared with it. */
-async function travelCtx(userId: string) {
+const travelCtx = cache(async (userId: string) => {
   const [hh, joined] = await Promise.all([myHousehold(userId), db().select({ id: s.tripMembers.tripId }).from(s.tripMembers).where(eq(s.tripMembers.userId, userId))]);
   return { userId, householdId: hh?.household.id ?? null, household: hh, joinedTripIds: joined.map((j) => j.id) };
-}
+});
 type Ctx = Awaited<ReturnType<typeof travelCtx>>;
 
 function visible(t: { userId: AnyPgColumn; householdId: AnyPgColumn }, ctx: Ctx): SQL {
@@ -38,6 +39,15 @@ function visible(t: { userId: AnyPgColumn; householdId: AnyPgColumn }, ctx: Ctx)
 function visibleTrip(ctx: Ctx): SQL {
   const base = visible(s.trips, ctx);
   return ctx.joinedTripIds.length ? or(base, inArray(s.trips.id, ctx.joinedTripIds))! : base;
+}
+
+/** `visibleTrip` without waiting for the context: the household and joined trips as subqueries. */
+function visibleTripFor(userId: string): SQL {
+  return or(
+    eq(s.trips.userId, userId),
+    eq(s.trips.householdId, householdIdOf(userId)),
+    inArray(s.trips.id, db().select({ id: s.tripMembers.tripId }).from(s.tripMembers).where(eq(s.tripMembers.userId, userId))),
+  )!;
 }
 
 /** Converts between currencies with the viewer's own exchange rates (null when a rate is missing). */
@@ -53,6 +63,9 @@ function converter(settings: { currency: string; rates: Record<string, number> }
 }
 
 // ---------------------------------------------------------------- destinations
+
+/** Booked first, then planning, dreams and places already visited. */
+const DEST_ORDER: Record<s.TravelDestination["status"], number> = { booked: 0, planning: 1, dream: 2, visited: 3 };
 
 export async function listDestinations(userId: string) {
   const ctx = await travelCtx(userId);
@@ -211,13 +224,13 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 
 /** Everyone on a trip: who planned it, its household (if shared) and friends who joined by link. */
 async function tripPeople(trip: s.Trip) {
-  const [members, household] = await Promise.all([
+  const [members, household, [owner]] = await Promise.all([
     db().select({ userId: s.tripMembers.userId, name: s.users.name, joinedAt: s.tripMembers.joinedAt }).from(s.tripMembers).innerJoin(s.users, eq(s.users.id, s.tripMembers.userId)).where(eq(s.tripMembers.tripId, trip.id)).orderBy(asc(s.tripMembers.joinedAt)),
     trip.householdId
       ? db().select({ userId: s.householdMembers.userId }).from(s.householdMembers).where(and(eq(s.householdMembers.householdId, trip.householdId), eq(s.householdMembers.active, true)))
       : Promise.resolve([] as { userId: string | null }[]),
+    db().select({ name: s.users.name }).from(s.users).where(eq(s.users.id, trip.userId)),
   ]);
-  const [owner] = await db().select({ name: s.users.name }).from(s.users).where(eq(s.users.id, trip.userId));
   return {
     owner: { userId: trip.userId, name: owner?.name ?? "Trip planner" },
     friends: members,
@@ -295,25 +308,41 @@ export async function removeTripFriend(userId: string, tripId: string, friendId:
   await db().update(s.moneyTransactions).set({ tripId: null }).where(and(eq(s.moneyTransactions.tripId, tripId), eq(s.moneyTransactions.userId, friendId)));
 }
 
-/** When a trip ends, its destination counts as visited. */
-async function markVisited(trip: s.Trip, today: string) {
-  if (!trip.destinationId || trip.cancelledAt || trip.endDate >= today) return;
-  await db()
-    .update(s.travelDestinations)
-    .set({ status: "visited", visitedOn: trip.endDate })
-    .where(and(eq(s.travelDestinations.id, trip.destinationId), sql`${s.travelDestinations.status} <> 'visited'`));
+/**
+ * When a trip ends, its destination counts as visited. Takes the destinations already read for
+ * the page, writes only the ones that change (the first finished trip to each wins) and updates
+ * them in place, so a normal visit makes no writes at all.
+ */
+async function markVisited(trips: s.Trip[], dests: s.TravelDestination[], today: string) {
+  const byId = new Map(dests.map((d) => [d.id, d]));
+  const writes: Promise<unknown>[] = [];
+  for (const trip of trips) {
+    const d = trip.destinationId ? byId.get(trip.destinationId) : undefined;
+    if (!d || d.status === "visited" || trip.cancelledAt || trip.endDate >= today) continue;
+    d.status = "visited";
+    d.visitedOn = trip.endDate;
+    writes.push(
+      db()
+        .update(s.travelDestinations)
+        .set({ status: "visited", visitedOn: trip.endDate })
+        .where(and(eq(s.travelDestinations.id, d.id), sql`${s.travelDestinations.status} <> 'visited'`)),
+    );
+  }
+  await Promise.all(writes);
 }
 
 /** What each trip has spent, in the trip's currency, from everyone's linked expenses. */
 async function spentByTrip(userId: string, list: s.Trip[]) {
   const out = new Map<string, { spent: number; unconverted: Record<string, number> }>();
   if (!list.length) return out;
-  const settings = await moneySetup(userId);
+  const [settings, rows] = await Promise.all([
+    moneySetup(userId),
+    db()
+      .select({ tripId: s.moneyTransactions.tripId, amount: s.moneyTransactions.amount, currency: s.moneyTransactions.currency })
+      .from(s.moneyTransactions)
+      .where(and(inArray(s.moneyTransactions.tripId, list.map((t) => t.id)), eq(s.moneyTransactions.kind, "expense"))),
+  ]);
   const conv = converter(settings);
-  const rows = await db()
-    .select({ tripId: s.moneyTransactions.tripId, amount: s.moneyTransactions.amount, currency: s.moneyTransactions.currency })
-    .from(s.moneyTransactions)
-    .where(and(inArray(s.moneyTransactions.tripId, list.map((t) => t.id)), eq(s.moneyTransactions.kind, "expense")));
   for (const t of list) out.set(t.id, { spent: 0, unconverted: {} });
   const byId = new Map(list.map((t) => [t.id, t]));
   for (const r of rows) {
@@ -328,22 +357,28 @@ async function spentByTrip(userId: string, list: s.Trip[]) {
 
 /** `sync: false` only reads (for the assistant); by default a finished trip marks its destination visited. */
 export async function listTrips(userId: string, today: string, opts: { sync?: boolean } = {}) {
-  const ctx = await travelCtx(userId);
-  const rows = await db().select().from(s.trips).where(visibleTrip(ctx)).orderBy(asc(s.trips.startDate));
-  if (opts.sync !== false) for (const t of rows) await markVisited(t, today);
+  const [ctx, rows] = await Promise.all([travelCtx(userId), db().select().from(s.trips).where(visibleTripFor(userId)).orderBy(asc(s.trips.startDate))]);
   const ids = rows.map((t) => t.id);
   const [items, spent, savings, dests] = await Promise.all([
     ids.length ? db().select().from(s.tripItems).where(inArray(s.tripItems.tripId, ids)) : Promise.resolve([] as s.TripItem[]),
     spentByTrip(userId, rows),
     savingsFor(rows.map((t) => t.savingsGoalId)),
     db()
-      .select()
+      .select({ d: s.travelDestinations, g: s.savingsGoals })
       .from(s.travelDestinations)
+      .leftJoin(s.savingsGoals, eq(s.savingsGoals.id, s.travelDestinations.savingsGoalId))
       .where(or(visible(s.travelDestinations, ctx), inArray(s.travelDestinations.id, [...new Set(rows.map((t) => t.destinationId).filter((d): d is string => Boolean(d)))].concat("00000000-0000-0000-0000-000000000000")))),
   ]);
-  const destById = new Map(dests.map((d) => [d.id, d]));
+  if (opts.sync !== false) await markVisited(rows, dests.map((r) => r.d), today);
+  const destById = new Map(dests.map((r) => [r.d.id, r.d]));
+  const mine = (d: s.TravelDestination) => d.userId === userId || (ctx.householdId !== null && d.householdId === ctx.householdId);
   return {
     ctx,
+    /** The person's own and household destinations, as `listDestinations` orders them, with savings. */
+    destinations: dests
+      .filter((r) => mine(r.d))
+      .sort((a, b) => DEST_ORDER[a.d.status] - DEST_ORDER[b.d.status] || b.d.createdAt.getTime() - a.d.createdAt.getTime())
+      .map((r) => ({ dest: r.d, savings: r.g })),
     trips: rows.map((t) => {
       const its = items.filter((i) => i.tripId === t.id);
       return {
@@ -359,10 +394,9 @@ export async function listTrips(userId: string, today: string, opts: { sync?: bo
 }
 
 export async function tripDetail(userId: string, id: string, today: string) {
-  const ctx = await travelCtx(userId);
-  const trip = await getTrip(ctx, id);
-  await markVisited(trip, today);
-  const [items, expenses, spent, savings, dest] = await Promise.all([
+  const [ctx, [trip]] = await Promise.all([travelCtx(userId), db().select().from(s.trips).where(and(eq(s.trips.id, id), visibleTripFor(userId)))]);
+  if (!trip) throw new TravelError("Trip not found.");
+  const [items, expenses, spent, savings, dest, people] = await Promise.all([
     db().select().from(s.tripItems).where(eq(s.tripItems.tripId, id)).orderBy(asc(s.tripItems.date), asc(s.tripItems.time), asc(s.tripItems.sortOrder), asc(s.tripItems.createdAt)),
     db()
       .select({ txn: s.moneyTransactions, by: s.users.name })
@@ -373,8 +407,9 @@ export async function tripDetail(userId: string, id: string, today: string) {
     spentByTrip(userId, [trip]),
     savingsFor([trip.savingsGoalId]),
     trip.destinationId ? db().select().from(s.travelDestinations).where(eq(s.travelDestinations.id, trip.destinationId)) : Promise.resolve([]),
+    tripPeople(trip),
   ]);
-  const people = await tripPeople(trip);
+  await markVisited([trip], dest, today);
   const sp = spent.get(id)!;
   return {
     ctx,
@@ -461,22 +496,19 @@ export async function addTripExpense(userId: string, tripId: string, input: Trip
 
 export async function travelOverview(userId: string, today: string) {
   // Trips first: a finished trip marks its destination visited, which the list below should show.
-  const { ctx, trips } = await listTrips(userId, today);
-  const { destinations } = await listDestinations(userId);
+  const { ctx, trips, destinations } = await listTrips(userId, today);
   const live = trips.filter((t) => t.phase !== "cancelled");
   const next = live.find((t) => t.phase === "ongoing") ?? live.find((t) => t.phase === "upcoming") ?? null;
-  const savingsIds = destinations.map((d) => d.savingsGoalId);
-  const savings = await savingsFor(savingsIds);
   return {
     ctx,
     next,
     upcoming: live.filter((t) => t.phase === "upcoming" || t.phase === "ongoing"),
     past: live.filter((t) => t.phase === "done").reverse(),
-    destinations: destinations.map((d) => ({ dest: d, savings: d.savingsGoalId ? (savings.get(d.savingsGoalId) ?? null) : null })),
+    destinations,
     counts: {
-      dreams: destinations.filter((d) => d.status === "dream").length,
-      visited: destinations.filter((d) => d.status === "visited").length,
-      countries: new Set(destinations.filter((d) => d.status === "visited" && d.country).map((d) => d.country.toLowerCase())).size,
+      dreams: destinations.filter(({ dest: d }) => d.status === "dream").length,
+      visited: destinations.filter(({ dest: d }) => d.status === "visited").length,
+      countries: new Set(destinations.filter(({ dest: d }) => d.status === "visited" && d.country).map(({ dest: d }) => d.country.toLowerCase())).size,
       trips: live.length,
     },
   };
@@ -484,12 +516,11 @@ export async function travelOverview(userId: string, today: string) {
 
 /** For My Day: a trip on now or within a week, with that day's plans. */
 export async function travelForDay(userId: string, date: string) {
-  const ctx = await travelCtx(userId);
   const soon = DateTime.fromISO(date).plus({ days: 7 }).toISODate()!;
   const [t] = await db()
     .select()
     .from(s.trips)
-    .where(and(visibleTrip(ctx), isNull(s.trips.cancelledAt), lte(s.trips.startDate, soon), gte(s.trips.endDate, date)))
+    .where(and(visibleTripFor(userId), isNull(s.trips.cancelledAt), lte(s.trips.startDate, soon), gte(s.trips.endDate, date)))
     .orderBy(asc(s.trips.startDate))
     .limit(1);
   if (!t) return null;
@@ -546,17 +577,14 @@ export async function exportTravel(userId: string) {
 
 /** Trips that overlap a date range, with their dated plans (for the calendar). */
 export async function tripsInRange(userId: string, from: string, to: string) {
-  const ctx = await travelCtx(userId);
-  const rows = await db()
-    .select()
-    .from(s.trips)
-    .where(and(visibleTrip(ctx), isNull(s.trips.cancelledAt), lte(s.trips.startDate, to), gte(s.trips.endDate, from)))
-    .orderBy(asc(s.trips.startDate));
-  const plans = rows.length
-    ? await db()
-        .select()
-        .from(s.tripItems)
-        .where(and(inArray(s.tripItems.tripId, rows.map((t) => t.id)), inArray(s.tripItems.kind, ["plan", "booking"]), gte(s.tripItems.date, from), lte(s.tripItems.date, to)))
-    : [];
+  const inRange = and(visibleTripFor(userId), isNull(s.trips.cancelledAt), lte(s.trips.startDate, to), gte(s.trips.endDate, from));
+  // The trips and their dated plans together: the plans query finds the same trips by subquery.
+  const [rows, plans] = await Promise.all([
+    db().select().from(s.trips).where(inRange).orderBy(asc(s.trips.startDate)),
+    db()
+      .select()
+      .from(s.tripItems)
+      .where(and(inArray(s.tripItems.tripId, db().select({ id: s.trips.id }).from(s.trips).where(inRange)), inArray(s.tripItems.kind, ["plan", "booking"]), gte(s.tripItems.date, from), lte(s.tripItems.date, to))),
+  ]);
   return rows.map((trip) => ({ trip, plans: plans.filter((p) => p.tripId === trip.id) }));
 }

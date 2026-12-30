@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { DateTime } from "luxon";
+import { cache } from "react";
 import { HABIT_COLORS, HOUSEHOLD_AREA_LABEL, type Currency, type HouseholdArea } from "@/lib/constants";
 import { fairSplit, listTotals, mainArea, replenishDate, spendByArea, stockState, timesPerWeek } from "@/lib/domain/household";
 import { formatMoney, monthStart, round2 } from "@/lib/domain/money";
@@ -29,24 +30,44 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 
 export type HouseholdCtx = { household: s.Household; me: s.HouseholdMember; members: s.HouseholdMember[] };
 
-/** The person's household (they're in at most one), with everyone in it, or null. */
-export async function myHousehold(userId: string, ex: Executor = db()): Promise<HouseholdCtx | null> {
-  const [row] = await ex
-    .select({ h: s.households, me: s.householdMembers })
+/**
+ * The person's household (they're in at most one), with everyone in it, or null. One query:
+ * every active member of the household the person is an active member of.
+ */
+async function loadHousehold(userId: string, ex: Executor): Promise<HouseholdCtx | null> {
+  const rows = await ex
+    .select({ h: s.households, m: s.householdMembers })
     .from(s.householdMembers)
     .innerJoin(s.households, eq(s.households.id, s.householdMembers.householdId))
-    .where(and(eq(s.householdMembers.userId, userId), eq(s.householdMembers.active, true)));
-  if (!row) return null;
-  const members = await ex
-    .select()
-    .from(s.householdMembers)
-    .where(and(eq(s.householdMembers.householdId, row.h.id), eq(s.householdMembers.active, true)))
+    .where(
+      and(
+        eq(s.householdMembers.active, true),
+        eq(s.householdMembers.householdId, householdIdOf(userId)),
+      ),
+    )
     .orderBy(asc(s.householdMembers.joinedAt));
-  return { household: row.h, me: row.me, members };
+  const me = rows.find((r) => r.m.userId === userId);
+  if (!me) return null;
+  return { household: me.h, me: me.m, members: rows.map((r) => r.m) };
+}
+
+/** Pages ask for the household from several places while rendering; look it up once per request. */
+const householdThisRequest = cache((userId: string) => loadHousehold(userId, db()));
+
+export async function myHousehold(userId: string, ex?: Executor): Promise<HouseholdCtx | null> {
+  return ex ? loadHousehold(userId, ex) : householdThisRequest(userId);
+}
+
+/**
+ * The id of the person's household as a subquery, so a query can filter by household without
+ * waiting for `myHousehold` first. Null (matching nothing) when they have none.
+ */
+export function householdIdOf(userId: string) {
+  return sql<string | null>`(select hm.household_id from household_members hm where hm.user_id = ${userId} and hm.active limit 1)`;
 }
 
 /** Every read and write goes through this: no household, no access. */
-export async function requireHousehold(userId: string, ex: Executor = db()) {
+export async function requireHousehold(userId: string, ex?: Executor) {
   const ctx = await myHousehold(userId, ex);
   if (!ctx) throw new HouseholdError("Set up your household first.");
   return ctx;
@@ -397,16 +418,42 @@ export function listRepeat(l: Pick<s.ShoppingList, "repeatUnit" | "repeatEvery" 
   return l.repeatUnit && l.startDate ? { unit: l.repeatUnit, every: l.repeatEvery, weekdays: l.weekdays, monthDay: l.monthDay, start: l.startDate, end: l.endDate } : null;
 }
 
-export async function listShoppingLists(userId: string) {
+/**
+ * The household's lists with their items. With `generateUntil`, repeating lists due by then are
+ * made first; that only costs extra work on the rare visit when one is actually due.
+ */
+export async function listShoppingLists(userId: string, opts: { generateUntil?: string } = {}): Promise<{ ctx: HouseholdCtx; lists: { list: s.ShoppingList; items: s.ShoppingItem[]; totals: ReturnType<typeof listTotals> }[] }> {
   const ctx = await requireHousehold(userId);
-  const lists = await db()
-    .select()
-    .from(s.shoppingLists)
-    .where(and(eq(s.shoppingLists.householdId, ctx.household.id), isNull(s.shoppingLists.archivedAt)))
-    .orderBy(sql`${s.shoppingLists.completedAt} desc nulls first`, sql`${s.shoppingLists.shopOn} asc nulls last`, desc(s.shoppingLists.createdAt));
-  const items = lists.length
-    ? await db().select().from(s.shoppingItems).where(inArray(s.shoppingItems.listId, lists.map((l) => l.id))).orderBy(asc(s.shoppingItems.purchased), asc(s.shoppingItems.sortOrder), asc(s.shoppingItems.createdAt))
-    : [];
+  const hid = ctx.household.id;
+  // Lists and their items in one go: items are found through the same household and list filter.
+  const [lists, items] = await Promise.all([
+    db()
+      .select()
+      .from(s.shoppingLists)
+      .where(and(eq(s.shoppingLists.householdId, hid), isNull(s.shoppingLists.archivedAt)))
+      .orderBy(sql`${s.shoppingLists.completedAt} desc nulls first`, sql`${s.shoppingLists.shopOn} asc nulls last`, desc(s.shoppingLists.createdAt)),
+    db()
+      .select()
+      .from(s.shoppingItems)
+      .where(
+        and(
+          eq(s.shoppingItems.householdId, hid),
+          inArray(
+            s.shoppingItems.listId,
+            db()
+              .select({ id: s.shoppingLists.id })
+              .from(s.shoppingLists)
+              .where(and(eq(s.shoppingLists.householdId, hid), isNull(s.shoppingLists.archivedAt))),
+          ),
+        ),
+      )
+      .orderBy(asc(s.shoppingItems.purchased), asc(s.shoppingItems.sortOrder), asc(s.shoppingItems.createdAt)),
+  ]);
+  const until = opts.generateUntil;
+  if (until && lists.some((l) => l.isTemplate && l.nextRun && l.nextRun <= until)) {
+    await generateDueLists(hid, until);
+    return listShoppingLists(userId);
+  }
   const byList = new Map<string, s.ShoppingItem[]>();
   for (const i of items) byList.set(i.listId, [...(byList.get(i.listId) ?? []), i]);
   return { ctx, lists: lists.map((l) => ({ list: l, items: byList.get(l.id) ?? [], totals: listTotals(byList.get(l.id) ?? []) })) };
@@ -769,7 +816,6 @@ async function checkHouseholdBudget(ctx: HouseholdCtx, today: string) {
 export async function householdOverview(userId: string, today: string) {
   const ctx = await myHousehold(userId);
   if (!ctx) return null;
-  await generateDueLists(ctx.household.id, DateTime.fromISO(today).plus({ days: 3 }).toISODate()!);
   const weekStart = DateTime.fromISO(today).minus({ days: DateTime.fromISO(today).weekday - 1 }).toISODate()!;
   const weekEnd = DateTime.fromISO(weekStart).plus({ days: 6 }).toISODate()!;
   const m = monthStart(today);
@@ -777,7 +823,7 @@ export async function householdOverview(userId: string, today: string) {
   const [choreRows, logs, lists, inv, spend] = await Promise.all([
     db().select().from(s.chores).where(and(eq(s.chores.householdId, ctx.household.id), isNull(s.chores.archivedAt))),
     db().select().from(s.choreLogs).where(and(eq(s.choreLogs.householdId, ctx.household.id), gte(s.choreLogs.doneOn, m < weekStart ? m : weekStart))).orderBy(desc(s.choreLogs.doneOn), desc(s.choreLogs.createdAt)),
-    listShoppingLists(userId),
+    listShoppingLists(userId, { generateUntil: DateTime.fromISO(today).plus({ days: 3 }).toISODate()! }),
     listInventory(userId, today),
     householdSpending(userId, today),
   ]);
@@ -847,13 +893,6 @@ async function notify(userId: string, fireKey: string, title: string, body: stri
   await deliverNotification(n, ["in_app", "push"]).catch(() => {});
   return 1;
 }
-
-/** Whether anyone else is in the person's household (for showing names in My Day). */
-export function isShared(ctx: HouseholdCtx) {
-  return ctx.members.some((m) => m.userId && m.id !== ctx.me.id);
-}
-
-
 
 /** The person's household and everything in it, for their data export (invite secrets left out). */
 export async function exportHousehold(userId: string) {

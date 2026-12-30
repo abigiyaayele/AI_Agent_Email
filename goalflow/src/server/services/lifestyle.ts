@@ -3,7 +3,7 @@ import { byCategory, formatMoney, round2, toBase, totals } from "@/lib/domain/mo
 import { eachDate } from "@/lib/domain/periods";
 import { db } from "@/server/db/client";
 import * as s from "@/server/db/schema";
-import { choreOccurrences, myHousehold } from "./household";
+import { choreOccurrences, householdIdOf, myHousehold } from "./household";
 import { billDueDates } from "./money";
 import { tripsInRange } from "./travel";
 
@@ -25,14 +25,18 @@ export type LifestyleCalItem = {
 };
 
 export async function lifestyleCalendar(userId: string, from: string, to: string, today: string): Promise<LifestyleCalItem[]> {
-  const [hh, bills, trips] = await Promise.all([myHousehold(userId), billDueDates(userId, from, to, today), tripsInRange(userId, from, to)]);
+  const [hh, chores, bills, trips] = await Promise.all([
+    myHousehold(userId),
+    db()
+      .select()
+      .from(s.chores)
+      .where(and(eq(s.chores.householdId, householdIdOf(userId)), isNull(s.chores.archivedAt))),
+    billDueDates(userId, from, to, today),
+    tripsInRange(userId, from, to),
+  ]);
   const out: LifestyleCalItem[] = [];
 
   if (hh) {
-    const chores = await db()
-      .select()
-      .from(s.chores)
-      .where(and(eq(s.chores.householdId, hh.household.id), isNull(s.chores.archivedAt)));
     for (const { chore: c, date } of choreOccurrences(chores, from, to)) {
       // Other people's chores would crowd the calendar; the Chores page shows the whole household.
       if (c.assigneeId && c.assigneeId !== hh.me.id) continue;
@@ -104,7 +108,26 @@ export async function lifestyleCalendar(userId: string, from: string, to: string
  * nothing here creates data (no Money set-up is started just by looking).
  */
 export async function lifestyleSummary(userId: string, from: string, to: string, today: string) {
-  const [[settings], hh] = await Promise.all([db().select().from(s.moneySettings).where(eq(s.moneySettings.userId, userId)), myHousehold(userId)]);
+  // Everything at once: what each part needs is found by user or by household subquery.
+  const hid = householdIdOf(userId);
+  const [[settings], hh, txns, cats, logs, overdue, trips] = await Promise.all([
+    db().select().from(s.moneySettings).where(eq(s.moneySettings.userId, userId)),
+    myHousehold(userId),
+    db()
+      .select()
+      .from(s.moneyTransactions)
+      .where(and(eq(s.moneyTransactions.userId, userId), gte(s.moneyTransactions.date, from), lte(s.moneyTransactions.date, to))),
+    db().select().from(s.moneyCategories).where(eq(s.moneyCategories.userId, userId)),
+    db()
+      .select()
+      .from(s.choreLogs)
+      .where(and(eq(s.choreLogs.householdId, hid), gte(s.choreLogs.doneOn, from), lte(s.choreLogs.doneOn, to))),
+    db()
+      .select({ id: s.chores.id })
+      .from(s.chores)
+      .where(and(eq(s.chores.householdId, hid), isNull(s.chores.archivedAt), isNotNull(s.chores.nextDue), lt(s.chores.nextDue, today))),
+    tripsInRange(userId, from, to),
+  ]);
 
   let money: {
     currency: string;
@@ -117,13 +140,8 @@ export async function lifestyleSummary(userId: string, from: string, to: string,
     count: number;
   } | null = null;
   if (settings) {
-    const txns = await db()
-      .select()
-      .from(s.moneyTransactions)
-      .where(and(eq(s.moneyTransactions.userId, userId), gte(s.moneyTransactions.date, from), lte(s.moneyTransactions.date, to)));
     if (txns.length) {
       const t = totals(txns, settings.currency, settings.rates);
-      const cats = await db().select().from(s.moneyCategories).where(eq(s.moneyCategories.userId, userId));
       const byId = new Map(cats.map((c) => [c.id, c]));
       const saved = round2(txns.filter((x) => x.savingsGoalId && x.kind === "expense").reduce((n, x) => n + (toBase(x.amount, x.currency, settings.currency, settings.rates) ?? 0), 0));
       money = {
@@ -144,16 +162,6 @@ export async function lifestyleSummary(userId: string, from: string, to: string,
 
   let household: { name: string; done: number; skipped: number; mine: number; minutes: number; /** Chores overdue right now (only when the range reaches today). */ overdue: number | null; people: { name: string; color: string; done: number }[] } | null = null;
   if (hh) {
-    const [logs, overdue] = await Promise.all([
-      db()
-        .select()
-        .from(s.choreLogs)
-        .where(and(eq(s.choreLogs.householdId, hh.household.id), gte(s.choreLogs.doneOn, from), lte(s.choreLogs.doneOn, to))),
-      db()
-        .select({ id: s.chores.id })
-        .from(s.chores)
-        .where(and(eq(s.chores.householdId, hh.household.id), isNull(s.chores.archivedAt), isNotNull(s.chores.nextDue), lt(s.chores.nextDue, today))),
-    ]);
     const done = logs.filter((l) => !l.skipped);
     household = {
       name: hh.household.name,
@@ -166,7 +174,6 @@ export async function lifestyleSummary(userId: string, from: string, to: string,
     };
   }
 
-  const trips = await tripsInRange(userId, from, to);
   const tripIds = trips.map((t) => t.trip.id);
   const tripSpend =
     settings && tripIds.length

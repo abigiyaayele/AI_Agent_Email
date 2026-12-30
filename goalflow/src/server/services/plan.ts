@@ -131,24 +131,6 @@ export async function addItem(userId: string, goalId: string, input: z.infer<typ
   });
 }
 
-export async function updateItem(userId: string, itemId: string, input: z.infer<typeof ItemSchema>) {
-  const [m] = await db()
-    .update(s.goalMilestones)
-    .set({
-      title: input.title || undefined,
-      creator: input.creator,
-      size: input.size,
-      startDate: input.startDate,
-      dueDate: input.dueDate,
-      datesFixed: Boolean(input.startDate || input.dueDate),
-      priority: input.priority,
-    })
-    .where(and(eq(s.goalMilestones.id, itemId), eq(s.goalMilestones.userId, userId), eq(s.goalMilestones.kind, "item")))
-    .returning();
-  if (!m) throw new GoalError("Item not found.");
-  return m;
-}
-
 /** Record how much of an item is done (e.g. pages read). Null goes back to counting finished tasks. */
 export async function setItemProgress(userId: string, itemId: string, progress: number | null) {
   const [m] = await db()

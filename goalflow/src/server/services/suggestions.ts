@@ -161,14 +161,6 @@ export function listSuggestions(userId: string, statuses: SuggestionStatus[] = [
     .limit(limit);
 }
 
-export async function countPendingSuggestions(userId: string) {
-  const [row] = await db()
-    .select({ n: sql<number>`count(*)::int` })
-    .from(s.aiSuggestions)
-    .where(and(eq(s.aiSuggestions.userId, userId), eq(s.aiSuggestions.status, "pending")));
-  return row?.n ?? 0;
-}
-
 export async function getSuggestion(userId: string, id: string) {
   const [row] = await db()
     .select()
