@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { DateTime } from "luxon";
+import { cache } from "react";
 import { DEFAULT_MONEY_CATEGORIES, type TxnKind } from "@/lib/constants";
 import {
   addMonths,
@@ -42,7 +43,14 @@ export class MoneyError extends Error {
  * The person's money settings, creating them (with the starter categories) the first time.
  * Safe to call from several requests at once: inserts ignore rows that already exist.
  */
-export async function moneySetup(userId: string, ex: Executor = db()) {
+export async function moneySetup(userId: string, ex?: Executor) {
+  return ex ? loadMoneySetup(userId, ex) : moneySetupThisRequest(userId);
+}
+
+/** Several parts of a page read the settings while rendering; look them up once per request. */
+const moneySetupThisRequest = cache((userId: string) => loadMoneySetup(userId, db()));
+
+async function loadMoneySetup(userId: string, ex: Executor) {
   const [found] = await ex.select().from(s.moneySettings).where(eq(s.moneySettings.userId, userId));
   if (found) return found;
   return db().transaction(async (tx) => {

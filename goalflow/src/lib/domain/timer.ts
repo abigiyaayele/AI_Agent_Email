@@ -18,10 +18,6 @@ export function elapsedMinutes(s: TimerState, now: Date = new Date()): number {
   return Math.round(elapsedMs(s, now) / 60_000);
 }
 
-export function isRunning(s: TimerState) {
-  return s.endedAt === null && s.pausedAt === null;
-}
-
 export class TimerError extends Error {
   constructor(msg: string) {
     super(msg);
@@ -45,11 +41,6 @@ export function finish(s: TimerState, now: Date = new Date()): Pick<TimerState, 
   if (s.endedAt) throw new TimerError("This session has already finished.");
   const pausedMs = s.pausedAt ? s.pausedMs + Math.max(0, now.getTime() - s.pausedAt.getTime()) : s.pausedMs;
   return { endedAt: now, pausedAt: null, pausedMs };
-}
-
-/** Pomodoro: given a planned length, how much is left and whether the phase is over. */
-export function pomodoroRemainingMs(s: TimerState, plannedMinutes: number, now: Date = new Date()) {
-  return plannedMinutes * 60_000 - elapsedMs(s, now);
 }
 
 export function formatDuration(ms: number): string {

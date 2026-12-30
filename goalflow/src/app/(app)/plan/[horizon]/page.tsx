@@ -8,7 +8,7 @@ import { Rebalance } from "@/components/planner/rebalance";
 import { SummaryCard } from "@/components/review/summary-card";
 import { PERIOD_LABEL, PERIOD_TYPES, TASK_STATUS_LABEL, type PeriodType } from "@/lib/constants";
 import { features } from "@/lib/env";
-import { addDays, eachDate, formatDate, shiftPeriod, todayIn } from "@/lib/domain/periods";
+import { addDays, eachDate, formatDate, periodContaining, shiftPeriod, todayIn } from "@/lib/domain/periods";
 import { workloadByDay } from "@/lib/domain/scheduling";
 import { formatMinutes } from "@/lib/domain/timer";
 import { titleCase } from "@/lib/format";
@@ -55,9 +55,14 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
   const sp = await searchParams;
   const today = todayIn(tz);
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
-  const [r, vision] = await Promise.all([periodReview(user.id, prefs, type, date), type === "year" ? getYearVision(user.id, Number(date.slice(0, 4))) : Promise.resolve(null)]);
+  // The period is known up front, so the lifestyle summary loads alongside the review.
+  const shown = periodContaining(type, date, tz, prefs.weekStartsOn);
+  const [r, vision, life] = await Promise.all([
+    periodReview(user.id, prefs, type, date),
+    type === "year" ? getYearVision(user.id, Number(date.slice(0, 4))) : Promise.resolve(null),
+    lifestyleSummary(user.id, shown.start, shown.end, today),
+  ]);
   const { period, metrics: m, prevMetrics: pm, report } = r;
-  const life = await lifestyleSummary(user.id, period.start, period.end, today);
   const next = shiftPeriod(period, 1, tz, prefs.weekStartsOn);
   const prevStart = shiftPeriod(period, -1, tz, prefs.weekStartsOn).start;
   const isCurrent = today >= period.start && today <= period.end;
