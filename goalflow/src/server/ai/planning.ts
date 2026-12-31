@@ -35,6 +35,7 @@ export async function refinePlanWithAi(
   prefs: Preferences,
   today: string,
 ): Promise<{ plan: DraftPlan; source: "rules" | "ai"; notes: string[] }> {
+  if (!prefs.aiEnabled) return { plan: base, source: "rules", notes: ["The AI is turned off in Settings, so this plan uses GoalFlow's built-in rules."] };
   const ai = aiProvider();
   if (!ai) return { plan: base, source: "rules", notes: ["AI is not configured, so this plan uses GoalFlow's built-in rules."] };
 

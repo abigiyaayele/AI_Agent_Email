@@ -187,7 +187,7 @@ export async function generateSummary(userId: string, prefs: Prefs, type: Period
   const m = r.metrics;
   const life = await lifestyleSummary(userId, r.period.start, r.period.end, todayIn(prefs.timezone));
   const rules = [ruleBasedSummary(r.period.label, m, r.notes), lifestyleLine(life)].filter(Boolean).join("\n\n");
-  const provider = aiProvider();
+  const provider = prefs.aiEnabled ? aiProvider() : null;
   let text = rules;
   let source: "rules" | "ai" = "rules";
   let warning: string | null = null;

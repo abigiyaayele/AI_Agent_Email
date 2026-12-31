@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { SUGGESTION_KIND_LABEL } from "@/lib/constants";
 import { formatInstant } from "@/lib/domain/periods";
-import { features } from "@/lib/env";
+import { aiOn } from "@/lib/env";
 import type { ActionResult } from "@/lib/validation/common";
 import { rateLimit } from "@/server/auth/rate-limit";
 import { requireAuth } from "@/server/auth/session";
@@ -144,7 +144,7 @@ export async function askAction(conversationId: string | null, text: string): Pr
       ok: false,
       error: parsed.error.issues[0]?.message ?? "Invalid message.",
     };
-  const [max, key] = features().ai ? [40, `ai:chat:${user.id}`] : [200, `chat:${user.id}`];
+  const [max, key] = aiOn(prefs) ? [40, `ai:chat:${user.id}`] : [200, `chat:${user.id}`];
   if (!(await rateLimit(key, max, 3600)))
     return {
       ok: false,

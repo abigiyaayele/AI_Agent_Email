@@ -50,7 +50,7 @@ export function SummaryCard({
           <Sparkles size={14} /> {pending ? "Summarising…" : text ? "Regenerate" : "Summarise"}
         </Button>
         {text ? <Badge tone={source === "ai" ? "accent" : "neutral"}>{source === "ai" ? "AI summary" : "Built-in summary"}</Badge> : null}
-        {!aiEnabled ? <span className="text-xs text-muted">AI is not configured, so GoalFlow uses its built-in summary.</span> : null}
+        {!aiEnabled ? <span className="text-xs text-muted">AI is off or not set up, so GoalFlow uses its built-in summary.</span> : null}
       </div>
       {note ? <p className="mt-2 text-xs text-warn">{note}</p> : null}
     </div>

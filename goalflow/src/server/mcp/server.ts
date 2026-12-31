@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer, OAuthError, OAuthErrorCode, requireBearerA
 import type { z } from "zod";
 import type { McpScope } from "@/lib/constants";
 import { getPreferences } from "@/server/services/account";
-import { verifyMcpToken, type McpPrincipal } from "@/server/services/mcp-tokens";
+import { isBuiltInClient, verifyMcpToken, type McpPrincipal } from "@/server/services/mcp-tokens";
 import { ASSISTANT_PROMPTS } from "@/lib/assistant-prompts";
 import { mcpResource, protectedResourceMetadataUrl } from "@/server/oauth/config";
 import * as lt from "./lifestyle-tools";
@@ -94,7 +94,7 @@ function buildServer(p: Principal) {
   read("get_travel", "Upcoming and recent trips with countdown, readiness (packed, documents, booked), budget and spending, plus dream destinations.", t.NoInput, (c) => lt.getTravelTool(c));
   read("get_assistant_brief", "GoalFlow's built-in advice: the task to do next and current risks.", t.NoInput, (c) => t.getAssistantBriefTool(c));
 
-  const source = p.client === "goalflow-chat-rules" ? "rules" : "ai";
+  const source = isBuiltInClient(p.client, p.grantId) ? "rules" : "ai";
   const PROPOSE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
   const propose = <S extends z.ZodObject>(name: string, description: string, inputSchema: S, run: (c: t.ToolContext, input: z.infer<S>) => Promise<unknown>) =>
     server.registerTool(
@@ -167,5 +167,12 @@ const handler = createMcpHandler(({ authInfo }) => {
 export async function handleMcpRequest(request: Request): Promise<Response> {
   const auth = await gate()(request);
   if (auth instanceof Response) return auth;
+  // The person's AI switch. A 403 (not a 401) so apps don't loop on refreshing a token that is fine.
+  if (principalOf(auth)?.aiAllowed === false) {
+    return Response.json(
+      { error: "access_denied", error_description: "AI access is turned off in GoalFlow. The person can turn it back on in Settings." },
+      { status: 403 },
+    );
+  }
   return handler.fetch(request, { authInfo: auth });
 }

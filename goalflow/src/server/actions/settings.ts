@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { PreferencesSchema, ScheduleSchema } from "@/lib/validation/account";
-import { fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
+import { checkbox, fieldErrors, formToObject, type ActionResult } from "@/lib/validation/common";
+import { AI_ROUTINES } from "@/server/db/schema";
+import { rateLimit } from "@/server/auth/rate-limit";
+import { RoutineError, runRoutineNow, updateRoutineSettings } from "@/server/services/ai-routines";
 import { destroySession, requireAuth } from "@/server/auth/session";
 import { disconnectApp } from "@/server/oauth/service";
 import {
@@ -90,4 +93,36 @@ export async function disconnectAppAction(grantId: string): Promise<ActionResult
   if (!(await disconnectApp(user.id, grantId))) return { ok: false, error: "That app was already removed." };
   revalidatePath("/settings");
   return { ok: true, message: "App removed." };
+}
+
+const AiSettingsSchema = z.object({ aiEnabled: checkbox, aiMorningPlan: checkbox, aiWeeklyCheckin: checkbox });
+
+/** The AI switch and the AI routines. Turning the AI off takes effect at once, also for connected apps. */
+export async function saveAiSettingsAction(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const { user } = await requireAuth();
+  const parsed = AiSettingsSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { ok: false, error: "Please check the AI settings." };
+  await updateRoutineSettings(user.id, parsed.data);
+  revalidatePath("/", "layout");
+  return { ok: true, message: parsed.data.aiEnabled ? "AI settings saved." : "The AI is off. GoalFlow's built-in assistant answers until you turn it back on." };
+}
+
+/** "Run now" for one routine, so the person can see what it does before relying on it. */
+export async function runRoutineNowAction(routine: string): Promise<ActionResult> {
+  const { user, prefs } = await requireAuth();
+  const r = z.enum(AI_ROUTINES).safeParse(routine);
+  if (!r.success) return { ok: false, error: "Unknown routine." };
+  if (!(await rateLimit(`routine-now:${user.id}`, 10, 3600))) return { ok: false, error: "You've run routines a lot this hour. Please try again later." };
+  try {
+    const run = await runRoutineNow(user.id, r.data, prefs);
+    revalidatePath("/settings");
+    revalidatePath("/chat");
+    revalidatePath("/suggestions");
+    if (run.status !== "done") return { ok: false, error: run.error ?? "The routine didn't run." };
+    const n = run.suggestionIds.length;
+    return { ok: true, message: n ? `Done. ${n === 1 ? "A suggestion is" : `${n} suggestions are`} waiting for your Accept.` : "Done. Open it from the list below." };
+  } catch (err) {
+    if (err instanceof RoutineError) return { ok: false, error: err.message };
+    throw err;
+  }
 }

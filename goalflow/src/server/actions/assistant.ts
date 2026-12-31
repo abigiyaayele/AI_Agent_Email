@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { features } from "@/lib/env";
+import { aiOn } from "@/lib/env";
 import type { ActionResult } from "@/lib/validation/common";
 import { rateLimit } from "@/server/auth/rate-limit";
 import { requireAuth } from "@/server/auth/session";
@@ -26,7 +26,7 @@ export async function sendChatAction(conversationId: string | null, text: string
   const { user, prefs } = await requireAuth();
   const parsed = ChatInput.safeParse({ conversationId, text });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid message." };
-  const [max, key] = features().ai ? [40, `ai:chat:${user.id}`] : [200, `chat:${user.id}`];
+  const [max, key] = aiOn(prefs) ? [40, `ai:chat:${user.id}`] : [200, `chat:${user.id}`];
   if (!(await rateLimit(key, max, 3600))) return { ok: false, error: "You've sent a lot of messages this hour. Please try again later." };
   try {
     const res = await sendChatMessage(user, prefs, parsed.data.conversationId, parsed.data.text);

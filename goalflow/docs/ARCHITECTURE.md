@@ -112,6 +112,26 @@ works as the database: paste its connection string) with **built-in session auth
   `get_period_review`) only when the person turns on `ai_share_journal` in Settings. AI chat
   replies are capped per person per day (`AI_DAILY_MESSAGE_LIMIT`, default 50); after that the
   built-in assistant answers.
+- **AI switch** (`user_preferences.ai_enabled`, Settings → AI assistant): one switch that pauses the
+  AI for a person at once. Off: Claude is never called for them (chat, Ask panel, review summaries,
+  plan refinement and recovery advice use the built-in rules), `/api/mcp` answers 403
+  `access_denied` to every token except the built-in assistant's (`goalflow-chat-rules`,
+  `goalflow-routine-rules`, never an OAuth grant), and routines stop. The check reads the database
+  on every MCP request, so it also stops an outside app or a reply that is already running. Nothing
+  is deleted and connected apps stay connected.
+- **AI routines** (`src/server/services/ai-routines.ts`, `lib/domain/ai-routines.ts`, migration
+  `0023_ai_switch_and_routines.sql`): the morning plan (every day from `daily_plan_time`, for up to
+  four hours) and the weekly check-in (on `weekly_review_day` from `daily_review_time`). The person
+  turns each one on once in Settings (`ai_morning_plan`, `ai_weekly_checkin`). The worker, the
+  in-process scheduler and `/api/cron/reminders` call `runDueAiRoutines()`; a run is claimed in
+  `ai_routine_runs` with a unique (person, routine, local date) key, so parallel schedulers never
+  run it twice. Each run re-reads the person's settings, then sends the same prompt as the chat's
+  "Plan my day" or "Weekly check-in" button through `sendChatMessage` with its own short-lived MCP
+  token (`goalflow-routine`, revoked when the run ends). So it passes the same gate, tools and
+  propose-then-approve rule as the chat, counts toward the daily AI limit, and uses the built-in
+  assistant without an AI key. The result is a new conversation and a notification linking to it;
+  plans wait as suggestions until Accept. Settings also has "Run now" and the last runs. Runs left
+  "running" for 30 minutes are marked failed. A timer is enough here; no workflow engine is needed.
 - **Password reset**: single-use links that expire after one hour. Only a SHA-256 hash of the
   token is stored; a new request replaces older links; a successful reset signs out every
   session. Unknown emails get the same answer as known ones. Needs `EMAIL_PROVIDER`.

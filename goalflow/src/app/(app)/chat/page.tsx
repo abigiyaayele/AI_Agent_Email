@@ -4,7 +4,7 @@ import { Badge, Card, PageHeader, cn } from "@/components/ui";
 import { ChatComposer, DeleteConversationButton } from "@/components/assistant/chat-client";
 import { SuggestionCard } from "@/components/suggestions/suggestion-card";
 import { ASSISTANT_PROMPTS } from "@/lib/assistant-prompts";
-import { features } from "@/lib/env";
+import { aiOn } from "@/lib/env";
 import { formatInstant } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
 import { db } from "@/server/db/client";
@@ -27,7 +27,8 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
   const { user, prefs } = await requireAuth();
   const tz = prefs.timezone;
   const sp = await searchParams;
-  const ai = features().ai;
+  const ai = aiOn(prefs);
+  const switchedOff = !prefs.aiEnabled;
   const [conversations, conv] = await Promise.all([
     listConversations(user.id),
     sp.c && /^[0-9a-f-]{36}$/i.test(sp.c) ? getConversation(user.id, sp.c) : Promise.resolve(null),
@@ -48,7 +49,9 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
         subtitle={
           ai
             ? "Ask about your day, goals and habits, or describe tasks in plain words. The assistant can only propose changes; you accept or dismiss them."
-            : "GoalFlow's built-in assistant (no AI key is configured). It answers simple questions, plans your day, coaches your week, turns plain sentences into tasks, and helps with money, chores, shopping and trips. Every change waits for you to accept it."
+            : switchedOff
+              ? "The AI is turned off in Settings, so GoalFlow's built-in assistant answers. It plans your day, coaches your week, turns plain sentences into tasks, and helps with money, chores, shopping and trips. Every change waits for you to accept it."
+              : "GoalFlow's built-in assistant (no AI key is configured). It answers simple questions, plans your day, coaches your week, turns plain sentences into tasks, and helps with money, chores, shopping and trips. Every change waits for you to accept it."
         }
       />
       <div className="grid gap-5 lg:grid-cols-[16rem_1fr]">

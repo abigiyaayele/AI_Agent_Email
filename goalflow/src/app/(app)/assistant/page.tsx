@@ -4,7 +4,7 @@ import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, ProgressBa
 import { AiPanel } from "@/components/assistant/ai-panel";
 import { Rebalance } from "@/components/planner/rebalance";
 import { StartTimerButton } from "@/components/timer/start-timer-button";
-import { features } from "@/lib/env";
+import { aiOn } from "@/lib/env";
 import { addDays, todayIn } from "@/lib/domain/periods";
 import { formatMinutes } from "@/lib/domain/timer";
 import { requireAuth } from "@/server/auth/session";
@@ -119,7 +119,7 @@ export default async function AssistantPage() {
 
       <Card>
         <CardHeader title="AI planning help" subtitle="Optional. Uses only your own data; every suggestion is checked and needs your approval." />
-        <AiPanel enabled={features().ai} />
+        <AiPanel enabled={aiOn(prefs)} />
       </Card>
     </div>
   );
