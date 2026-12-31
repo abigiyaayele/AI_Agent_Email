@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/ui";
-import { features } from "@/lib/env";
+import { aiOn } from "@/lib/env";
 import { periodContaining, todayIn } from "@/lib/domain/periods";
 import { requireAuth } from "@/server/auth/session";
 import { getSuggestion, goalPlanPayload } from "@/server/services/suggestions";
@@ -30,7 +30,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         title="Plan a yearly goal"
         subtitle="Define the outcome, make it measurable, add any details you know, then review a proposed yearly, quarterly, monthly, weekly and daily breakdown before anything is saved."
       />
-      <PlanWizard key={resume?.suggestionId ?? "new"} today={today} yearEnd={yearEnd} aiEnabled={features().ai} resume={resume} workingDays={prefs.workingDays} />
+      <PlanWizard key={resume?.suggestionId ?? "new"} today={today} yearEnd={yearEnd} aiEnabled={aiOn(prefs)} resume={resume} workingDays={prefs.workingDays} />
     </div>
   );
 }

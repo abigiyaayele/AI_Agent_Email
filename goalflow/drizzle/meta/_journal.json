@@ -148,6 +148,13 @@
       "when": 1798528566607,
       "tag": "0022_trip_friends_and_chore_habits",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798705516331,
+      "tag": "0023_ai_switch_and_routines",
+      "breakpoints": true
     }
   ]
 }

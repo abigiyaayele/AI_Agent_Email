@@ -58,6 +58,14 @@ export function env(): Env {
   return cached;
 }
 
+/**
+ * Whether Claude may be used for this person: the server has an AI key and the person has not
+ * turned the AI off in Settings. When false, GoalFlow's built-in rules answer instead.
+ */
+export function aiOn(prefs: { aiEnabled: boolean }) {
+  return features().ai && prefs.aiEnabled;
+}
+
 export function features() {
   const e = env();
   return {

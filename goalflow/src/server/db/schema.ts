@@ -185,6 +185,14 @@ export const userPreferences = pgTable("user_preferences", {
   emailReminders: boolean("email_reminders").notNull().default(false),
   /** Send journal and note text to the AI (reviews, assistant). Off by default. */
   aiShareJournal: boolean("ai_share_journal").notNull().default(false),
+  /**
+   * The AI switch. Off: Claude is never called for this person (chat, reviews, plans), outside apps
+   * are refused at /api/mcp, and AI routines stop. The built-in assistant still answers in the app.
+   */
+  aiEnabled: boolean("ai_enabled").notNull().default(true),
+  /** AI routines, each turned on once by the person. Their plans still wait for Accept. */
+  aiMorningPlan: boolean("ai_morning_plan").notNull().default(false),
+  aiWeeklyCheckin: boolean("ai_weekly_checkin").notNull().default(false),
   onboarded: boolean("onboarded").notNull().default(false),
   updatedAt: updatedAt(),
 });
@@ -1215,6 +1223,42 @@ export const aiMessages = pgTable(
   ],
 );
 
+export const AI_ROUTINES = ["morning_plan", "weekly_checkin"] as const;
+export type AiRoutine = (typeof AI_ROUTINES)[number];
+
+/**
+ * One run of an AI routine (the morning plan or the weekly check-in). A scheduled run is claimed
+ * with a unique key per person, routine and local date, so several schedulers never run it twice.
+ */
+export const aiRoutineRuns = pgTable(
+  "ai_routine_runs",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    routine: text("routine", { enum: AI_ROUTINES }).notNull(),
+    /** The person's local date the run is for. */
+    localDate: date("local_date").notNull(),
+    trigger: text("trigger", { enum: ["schedule", "manual"] }).notNull().default("schedule"),
+    status: text("status", { enum: ["running", "done", "failed", "skipped"] }).notNull().default("running"),
+    /** "ai" (Claude) or "rules" (the built-in assistant, without an AI key or over the daily limit). */
+    source: text("source", { enum: ["rules", "ai"] }),
+    conversationId: uuid("conversation_id").references(() => aiConversations.id, { onDelete: "set null" }),
+    suggestionIds: uuid("suggestion_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    error: text("error"),
+    startedAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("ai_routine_runs_scheduled_idx").on(t.userId, t.routine, t.localDate).where(sql`${t.trigger} = 'schedule'`),
+    index("ai_routine_runs_user_idx").on(t.userId, t.startedAt),
+  ],
+);
+
 // ---------------------------------------------------------------- audit
 
 export const auditEvents = pgTable(
@@ -1759,6 +1803,7 @@ export type TripMember = typeof tripMembers.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Preferences = typeof userPreferences.$inferSelect;
+export type AiRoutineRun = typeof aiRoutineRuns.$inferSelect;
 export type Goal = typeof goals.$inferSelect;
 export type GoalParticipant = typeof goalParticipants.$inferSelect;
 export type GoalInvitation = typeof goalInvitations.$inferSelect;

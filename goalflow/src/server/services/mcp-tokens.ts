@@ -14,7 +14,26 @@ export const CHAT_TOKEN_TTL_SECONDS = 5 * 60;
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export type McpPrincipal = { tokenId: string; userId: string; client: string; scopes: McpScope[]; expiresAt: Date; grantId: string | null };
+/**
+ * In-app clients that use GoalFlow's built-in assistant instead of an AI model. They keep working
+ * when the person turns the AI off; every other client (Claude in the app, routines, outside apps)
+ * is refused while it is off.
+ */
+export const BUILT_IN_CLIENTS = ["goalflow-chat-rules", "goalflow-routine-rules"] as const;
+
+export type McpPrincipal = {
+  tokenId: string;
+  userId: string;
+  client: string;
+  scopes: McpScope[];
+  expiresAt: Date;
+  grantId: string | null;
+  /** False when the person turned the AI off and this client is not the built-in assistant. */
+  aiAllowed: boolean;
+};
+
+/** Whether a token's client may run while the person's AI switch is off. */
+export const isBuiltInClient = (client: string, grantId: string | null) => !grantId && (BUILT_IN_CLIENTS as readonly string[]).includes(client);
 
 const TOUCH_EVERY_MS = 5 * 60_000;
 
@@ -42,9 +61,16 @@ export async function issueMcpToken(
 export async function verifyMcpToken(token: string, now = new Date()): Promise<McpPrincipal | null> {
   if (!token.startsWith(MCP_TOKEN_PREFIX) || token.length > 200) return null;
   const [found] = await db()
-    .select({ t: s.mcpTokens, grantRevokedAt: s.oauthGrants.revokedAt, grantLastUsedAt: s.oauthGrants.lastUsedAt, grantScopes: s.oauthGrants.scopes })
+    .select({
+      t: s.mcpTokens,
+      grantRevokedAt: s.oauthGrants.revokedAt,
+      grantLastUsedAt: s.oauthGrants.lastUsedAt,
+      grantScopes: s.oauthGrants.scopes,
+      aiEnabled: s.userPreferences.aiEnabled,
+    })
     .from(s.mcpTokens)
     .leftJoin(s.oauthGrants, eq(s.oauthGrants.id, s.mcpTokens.grantId))
+    .leftJoin(s.userPreferences, eq(s.userPreferences.userId, s.mcpTokens.userId))
     .where(eq(s.mcpTokens.tokenHash, hash(token)));
   if (!found) return null;
   const row = found.t;
@@ -57,7 +83,9 @@ export async function verifyMcpToken(token: string, now = new Date()): Promise<M
   const scopes = row.scopes.filter(
     (x): x is McpScope => (MCP_SCOPES as readonly string[]).includes(x) && (!row.grantId || (found.grantScopes ?? []).includes(x)),
   );
-  return { tokenId: row.id, userId: row.userId, client: row.client, scopes, expiresAt: row.expiresAt, grantId: row.grantId };
+  // Read on every request, so turning the AI off stops a reply or an outside app mid-way.
+  const aiAllowed = found.aiEnabled !== false || isBuiltInClient(row.client, row.grantId);
+  return { tokenId: row.id, userId: row.userId, client: row.client, scopes, expiresAt: row.expiresAt, grantId: row.grantId, aiAllowed };
 }
 
 export async function revokeMcpToken(id: string, now = new Date()) {

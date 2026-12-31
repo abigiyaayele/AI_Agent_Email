@@ -4,8 +4,13 @@ import { WEEKDAYS } from "@/lib/format";
 import { features } from "@/lib/env";
 import { requireAuth } from "@/server/auth/session";
 import { listSchedules } from "@/server/services/account";
+import { ROUTINE_LABEL } from "@/lib/domain/ai-routines";
+import { formatInstant } from "@/lib/domain/periods";
+import { listRoutineRuns } from "@/server/services/ai-routines";
+import { RunRoutineButton } from "@/components/settings/run-routine";
 import {
   addScheduleAction,
+  saveAiSettingsAction,
   changePasswordAction,
   deleteAccountAction,
   savePreferencesAction,
@@ -39,7 +44,14 @@ function DayChecks({ name, selected }: { name: string; selected: number[] }) {
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
   const { user, prefs } = await requireAuth();
   const { welcome } = await searchParams;
-  const [schedules, apps, collabPrefs, waiting] = await Promise.all([listSchedules(user.id), listConnectedApps(user.id), getCollabPreferences(user.id), pendingDigestCount(user.id)]);
+  const [schedules, apps, collabPrefs, waiting, runs] = await Promise.all([
+    listSchedules(user.id),
+    listConnectedApps(user.id),
+    getCollabPreferences(user.id),
+    pendingDigestCount(user.id),
+    listRoutineRuns(user.id, 6),
+  ]);
+  const reviewDay = WEEKDAYS.find((d) => d.value === prefs.weeklyReviewDay)?.long ?? "Sunday";
   const zones = Intl.supportedValuesOf("timeZone");
   const f = features();
 
@@ -186,10 +198,95 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </ActionForm>
       </Card>
 
+      <Card id="ai">
+        <CardHeader
+          title="AI assistant"
+          subtitle="The AI can read your GoalFlow and suggest changes. It never changes anything itself: every plan waits for you to press Accept."
+          action={prefs.aiEnabled ? <Badge tone="ok">On</Badge> : <Badge tone="warn">Off</Badge>}
+        />
+        <ActionForm action={saveAiSettingsAction} className="space-y-4">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="aiEnabled" defaultChecked={prefs.aiEnabled} className="mt-1" />
+            <span>
+              <span className="font-medium">Let the AI help me</span>
+              <span className="block text-xs text-muted">
+                Turn this off to pause the AI at once. Claude is then never called for you: the chat uses GoalFlow&apos;s built-in assistant, reviews use the
+                built-in summary, connected apps are refused and routines stop. Nothing you saved is deleted.
+              </span>
+            </span>
+          </label>
+          <fieldset className="space-y-2 border-t border-border pt-3">
+            <legend className="mb-1 text-sm font-medium">Routines</legend>
+            <p className="text-xs text-muted">
+              Turn a routine on once and the assistant runs it for you. Its plans arrive as suggestions and a notification; nothing changes until you accept.
+              The times come from your reminder settings above.{f.ai ? "" : " No AI key is set up on this server, so routines use the built-in assistant."}
+            </p>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="aiMorningPlan" defaultChecked={prefs.aiMorningPlan} className="mt-1" />
+              <span>
+                Morning plan, every day at {prefs.dailyPlanTime}
+                <span className="block text-xs text-muted">Picks your top three for the day, proposes a schedule in your free time, and moves what doesn&apos;t fit.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="aiWeeklyCheckin" defaultChecked={prefs.aiWeeklyCheckin} className="mt-1" />
+              <span>
+                Weekly check-in, every {reviewDay} at {prefs.dailyReviewTime}
+                <span className="block text-xs text-muted">Compares your week with the last one, coaches you on one change, and proposes moving unfinished tasks that still matter.</span>
+              </span>
+            </label>
+          </fieldset>
+          <SubmitButton>Save AI settings</SubmitButton>
+        </ActionForm>
+        <div className="mt-4 space-y-3 border-t border-border pt-4">
+          <div className="flex flex-wrap gap-3">
+            <RunRoutineButton routine="morning_plan" label={ROUTINE_LABEL.morning_plan} disabled={!prefs.aiEnabled} />
+            <RunRoutineButton routine="weekly_checkin" label={ROUTINE_LABEL.weekly_checkin} disabled={!prefs.aiEnabled} />
+          </div>
+          {runs.length ? (
+            <ul className="divide-y divide-border text-sm">
+              {runs.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="min-w-0">
+                    <span className="font-medium">{ROUTINE_LABEL[r.routine]}</span>{" "}
+                    <span className="text-muted">
+                      · {formatInstant(r.startedAt, prefs.timezone, "ccc d LLL, HH:mm")} · {r.trigger === "manual" ? "run by you" : "on schedule"}
+                      {r.source === "rules" ? " · built-in assistant" : ""}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    {r.status === "done" ? (
+                      <Badge tone="ok">{r.suggestionIds.length ? `${r.suggestionIds.length} to review` : "done"}</Badge>
+                    ) : r.status === "running" ? (
+                      <Badge tone="info">running</Badge>
+                    ) : (
+                      <Badge tone={r.status === "failed" ? "danger" : "neutral"} title={r.error ?? undefined}>
+                        {r.status}
+                      </Badge>
+                    )}
+                    {r.conversationId ? (
+                      <a className="text-accent hover:underline" href={`/chat?c=${r.conversationId}`}>
+                        Open
+                      </a>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No routine has run yet.</p>
+          )}
+        </div>
+      </Card>
+
       <Card id="connected-apps">
         <CardHeader
           title="Connected apps"
-          subtitle="Apps such as Claude that you allowed to read your GoalFlow and suggest changes. They never change anything without your approval."
+          subtitle={
+            prefs.aiEnabled
+              ? "Apps such as Claude that you allowed to read your GoalFlow and suggest changes. They never change anything without your approval."
+              : "The AI is turned off, so these apps are refused until you turn it back on. They stay connected."
+          }
         />
         {apps.length === 0 ? (
           <p className="text-sm text-muted">No apps are connected.</p>

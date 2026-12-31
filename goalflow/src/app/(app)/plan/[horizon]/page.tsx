@@ -7,7 +7,7 @@ import { CarryAllButton } from "@/components/planner/carry-all";
 import { Rebalance } from "@/components/planner/rebalance";
 import { SummaryCard } from "@/components/review/summary-card";
 import { PERIOD_LABEL, PERIOD_TYPES, TASK_STATUS_LABEL, type PeriodType } from "@/lib/constants";
-import { features } from "@/lib/env";
+import { aiOn } from "@/lib/env";
 import { addDays, eachDate, formatDate, periodContaining, shiftPeriod, todayIn } from "@/lib/domain/periods";
 import { workloadByDay } from "@/lib/domain/scheduling";
 import { formatMinutes } from "@/lib/domain/timer";
@@ -235,7 +235,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
         <div className="space-y-5 lg:col-span-2">
           <Card>
             <CardHeader title={type === "day" ? "Daily summary" : "Summary"} subtitle="What got done, what didn't, and where the time went." />
-            <SummaryCard periodType={type} date={period.start} initial={report?.summary ?? ""} initialSource={report?.summarySource ?? "none"} aiEnabled={features().ai} />
+            <SummaryCard periodType={type} date={period.start} initial={report?.summary ?? ""} initialSource={report?.summarySource ?? "none"} aiEnabled={aiOn(prefs)} />
           </Card>
 
           <LifestyleProgress s={life} compact />

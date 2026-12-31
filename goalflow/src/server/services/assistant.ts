@@ -126,6 +126,7 @@ export type AiAdvice = {
  * until the user approves specific moves.
  */
 export async function aiAdvice(userId: string, prefs: Prefs, now = new Date()): Promise<AiAdvice | { error: string }> {
+  if (!prefs.aiEnabled) return { error: "The AI is turned off in Settings. The suggestions above are always available without it." };
   const provider = aiProvider();
   if (!provider) return { error: "AI is not configured on this server. The suggestions above are always available without it." };
   const tz = prefs.timezone;

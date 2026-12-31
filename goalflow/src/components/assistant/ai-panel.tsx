@@ -19,7 +19,7 @@ export function AiPanel({ enabled }: { enabled: boolean }) {
   if (!enabled)
     return (
       <p className="text-sm text-muted">
-        AI is not configured on this server (set <code>AI_PROVIDER</code> and <code>ANTHROPIC_API_KEY</code>). Everything else on this page works without it.
+        AI is off: it is turned off in Settings, or not set up on this server (<code>AI_PROVIDER</code> and <code>ANTHROPIC_API_KEY</code>). Everything else on this page works without it.
       </p>
     );
 
