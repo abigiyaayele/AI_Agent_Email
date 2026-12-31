@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { mcpTools, type MCPCallToolResultLike, type MCPClientLike } from "@anthropic-ai/sdk/helpers/beta/mcp";
 import { env, features } from "@/lib/env";
 import { parseTaskText } from "@/lib/domain/nl-task";
+import { DateTime } from "luxon";
 import { addDays } from "@/lib/domain/periods";
 import { formatMinutes } from "@/lib/domain/timer";
 
@@ -301,7 +302,8 @@ async function lifestylePlans(t: string, raw: string, today: string, mcp: Engine
     const when = save[2] ?? "";
     const inMonths = when.match(/^(\w+)\s+months?/);
     const monthName = MONTHS.findIndex((m) => when.startsWith(m) || when.startsWith(m.slice(0, 3)));
-    if (inMonths && toCount(inMonths[1])) targetDate = addDays(today, Math.round(toCount(inMonths[1])! * 30.4));
+    // Calendar months, so "in 6 months" is six months on any day (30.4-day months ran over on the 31st).
+    if (inMonths && toCount(inMonths[1])) targetDate = DateTime.fromISO(today).plus({ months: toCount(inMonths[1])! }).toISODate()!;
     else if (monthName >= 0) {
       const y = Number(today.slice(0, 4));
       const thisYear = `${y}-${String(monthName + 1).padStart(2, "0")}-01`;
